@@ -92,9 +92,8 @@ def test_partial_close_recomputes_residual_position_risk(tmp_path):
     assert Decimal(remaining["risk_pct"]) == Decimal("0.50")
 
 
-def test_position_opened_v2_requires_top_level_risk_bound_to_sizing_snapshot(tmp_path):
-    ledger = SQLiteLedger(tmp_path / "golden-v2-risk-binding.db")
-    sizing = {
+def _v2_sizing_snapshot():
+    return {
         "sizing_id": "sizing-golden-1",
         "approved": True,
         "symbol": "EURUSD",
@@ -111,12 +110,21 @@ def test_position_opened_v2_requires_top_level_risk_bound_to_sizing_snapshot(tmp
         "spec_version": "eurusd-v1",
         "risk_config_hash": "risk-config-golden",
     }
+
+
+def _v2_open_event(trade_id="v2-risk-binding"):
     event = _open_event(
-        trade_id="v2-risk-binding",
+        trade_id=trade_id,
         schema_version=2,
-        payload_extra={"sizing_result": sizing},
+        payload_extra={"sizing_result": _v2_sizing_snapshot()},
     )
-    event["idempotency_key"] = "open:v2-risk-binding"
+    event["idempotency_key"] = f"open:{trade_id}"
+    return event
+
+
+def test_position_opened_v2_requires_top_level_risk_fields(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "golden-v2-risk-binding.db")
+    event = _v2_open_event()
     event["payload"].pop("risk_usd")
     event["payload"].pop("risk_pct")
 
@@ -124,6 +132,26 @@ def test_position_opened_v2_requires_top_level_risk_bound_to_sizing_snapshot(tmp
         ledger.append_event(event)
 
     assert ledger.read_events("golden-account") == []
+
+
+def test_position_opened_v2_binds_risk_usd_to_sizing_snapshot(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "golden-v2-risk-mismatch.db")
+    event = _v2_open_event()
+    event["payload"]["risk_usd"] = "99.00"
+
+    with pytest.raises(LedgerError, match="does not match sizing_result"):
+        ledger.append_event(event)
+
+    assert ledger.read_events("golden-account") == []
+
+
+def test_position_opened_v2_accepts_consistent_risk_snapshot(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "golden-v2-risk-valid.db")
+    ledger.append_event(_v2_open_event())
+
+    position = ledger.replay_account("golden-account", "10000.00")["open_positions"]["v2-risk-binding"]
+    assert Decimal(position["risk_usd"]) == Decimal("100.00")
+    assert Decimal(position["risk_pct"]) == Decimal("1.00")
 
 
 def test_replay_is_deterministic_after_database_restart(tmp_path):
