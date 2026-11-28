@@ -72,7 +72,11 @@ def test_partial_exit_is_one_completed_trade_in_performance_projection(tmp_path)
     ))
 
     projection = ledger.replay_account("golden-account", "10000.00")
-    report = attribution(projection["closed_trades"], equity=10000.00)
+    attribution_trades = [
+        {**trade, "pnl_usd": float(trade["pnl_usd"])}
+        for trade in projection["closed_trades"]
+    ]
+    report = attribution(attribution_trades, equity=10000.00)
 
     assert len(projection["closed_trades"]) == 1, (
         "partial settlements must be aggregated by trade_id after final close"
