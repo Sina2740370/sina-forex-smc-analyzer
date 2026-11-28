@@ -113,6 +113,7 @@ def _v2_sizing_snapshot():
         "lots": "1.00",
         "requested_risk": "100.00",
         "actual_risk": "100.00",
+        "equity_at_sizing": "10000.00",
         "per_lot_risk": "100.00",
         "lot_step": "0.01",
         "min_lot": "0.01",
@@ -162,6 +163,17 @@ def test_position_opened_v2_accepts_consistent_risk_snapshot(tmp_path):
     position = ledger.replay_account("golden-account", "10000.00")["open_positions"]["v2-risk-binding"]
     assert Decimal(position["risk_usd"]) == Decimal("100.00")
     assert Decimal(position["risk_pct"]) == Decimal("1.00")
+
+
+def test_position_opened_v2_binds_risk_pct_to_sizing_equity(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "golden-v2-risk-pct-mismatch.db")
+    event = _v2_open_event()
+    event["payload"]["risk_pct"] = "2.00"
+
+    with pytest.raises(LedgerError, match="risk_pct does not match"):
+        ledger.append_event(event)
+
+    assert ledger.read_events("golden-account") == []
 
 
 def test_replay_is_deterministic_after_database_restart(tmp_path):
