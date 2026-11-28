@@ -192,6 +192,7 @@ class SQLiteLedger:
             "sizing_id", "symbol", "direction", "entry_price", "stop_loss", "lots",
             "requested_risk", "actual_risk", "per_lot_risk", "lot_step",
             "min_lot", "max_lot", "spec_version", "risk_config_hash",
+            "equity_at_sizing",
         )
         missing = [key for key in required_text if key not in snapshot]
         if missing:
@@ -233,6 +234,9 @@ class SQLiteLedger:
         actual = decimal_value(snapshot.get("actual_risk"), "sizing_result.actual_risk")
         event_risk_usd = decimal_value(payload.get("risk_usd"), "risk_usd")
         event_risk_pct = decimal_value(payload.get("risk_pct"), "risk_pct")
+        equity_at_sizing = decimal_value(
+            snapshot.get("equity_at_sizing"), "sizing_result.equity_at_sizing"
+        )
         per_lot = decimal_value(snapshot.get("per_lot_risk"), "sizing_result.per_lot_risk")
         lot_step = decimal_value(snapshot.get("lot_step"), "sizing_result.lot_step")
         min_lot = decimal_value(snapshot.get("min_lot"), "sizing_result.min_lot")
@@ -244,8 +248,11 @@ class SQLiteLedger:
             raise LedgerError("sizing_result risk arithmetic is inconsistent")
         if event_risk_usd != actual:
             raise LedgerError("PositionOpened risk_usd does not match sizing_result.actual_risk")
-        if event_risk_pct <= 0:
-            raise LedgerError("PositionOpened risk_pct must be positive")
+        expected_risk_pct = actual / equity_at_sizing * Decimal("100")
+        if abs(event_risk_pct - expected_risk_pct) > Decimal("0.000001"):
+            raise LedgerError(
+                "PositionOpened risk_pct does not match sizing_result.actual_risk/equity_at_sizing"
+            )
         if min_lot > max_lot or not min_lot <= snap_lots <= max_lot:
             raise LedgerError("sizing_result lots are outside min/max bounds")
         if (snap_lots - min_lot) % lot_step != 0:
