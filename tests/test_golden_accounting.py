@@ -42,7 +42,8 @@ def _open_event(*, trade_id="golden-trade", lots="1.00", risk_usd="100.00",
 
 
 def _close_event(event_type, key, *, trade_id="golden-trade", lots="0.50",
-                 pnl="-20.00", occurred_at="2026-11-18T10:00:00+00:00"):
+                 pnl="-20.00", commission="0.00", slippage="0.00", swap="0.00",
+                 occurred_at="2026-11-18T10:00:00+00:00"):
     return {
         "account_id": "golden-account",
         "trade_id": trade_id,
@@ -52,9 +53,9 @@ def _close_event(event_type, key, *, trade_id="golden-trade", lots="0.50",
         "payload": {
             "lots_closed": lots,
             "pnl_gross": pnl,
-            "commission": "0.00",
-            "slippage": "0.00",
-            "swap": "0.00",
+            "commission": commission,
+            "slippage": slippage,
+            "swap": swap,
         },
     }
 
@@ -62,10 +63,12 @@ def _close_event(event_type, key, *, trade_id="golden-trade", lots="0.50",
 def test_partial_exit_is_one_completed_trade_in_performance_projection(tmp_path):
     ledger = SQLiteLedger(tmp_path / "golden-partial-attribution.db")
     ledger.append_event(_open_event())
-    ledger.append_event(_close_event("PositionPartiallyClosed", "partial:1"))
+    ledger.append_event(_close_event(
+        "PositionPartiallyClosed", "partial:1", commission="1.00"
+    ))
     ledger.append_event(_close_event(
         "PositionClosed", "close:1", lots="0.50", pnl="30.00",
-        occurred_at="2026-11-18T11:00:00+00:00",
+        commission="2.00", occurred_at="2026-11-18T11:00:00+00:00",
     ))
 
     projection = ledger.replay_account("golden-account", "10000.00")
@@ -76,7 +79,9 @@ def test_partial_exit_is_one_completed_trade_in_performance_projection(tmp_path)
     )
     assert report["n_trades"] == 1
     assert report["win_rate_pct"] == 100.0
-    assert Decimal(projection["closed_trades"][0]["pnl_usd"]) == Decimal("10.00")
+    assert Decimal(projection["closed_trades"][0]["pnl_usd"]) == Decimal("7.00")
+    assert Decimal(projection["closed_trades"][0]["pnl_gross"]) == Decimal("10.00")
+    assert Decimal(projection["closed_trades"][0]["commission"]) == Decimal("3.00")
 
 
 def test_partial_close_recomputes_residual_position_risk(tmp_path):
@@ -90,6 +95,7 @@ def test_partial_close_recomputes_residual_position_risk(tmp_path):
     assert Decimal(remaining["lots"]) == Decimal("0.50")
     assert Decimal(remaining["risk_usd"]) == Decimal("50.00")
     assert Decimal(remaining["risk_pct"]) == Decimal("0.50")
+    assert projection["closed_trades"] == []
 
 
 def _v2_sizing_snapshot():
