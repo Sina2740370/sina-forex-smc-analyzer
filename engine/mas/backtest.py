@@ -213,6 +213,12 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
             else:
                 continue     # معامله باز است؛ قانون R-SYM ورود جدید را بسته نگه می‌دارد
 
+        # The final decision timestamp is an information boundary, not an
+        # entry opportunity: a new position opened here has no future bar on
+        # which it can be managed and would be force-closed immediately.
+        if now >= t1:
+            continue
+
         # ۲) تحلیل در نقطه تصمیم (فقط داده ≤ now — داخل analyze_mas)
         sig = analyze_mas(df, symbol, now, spread_price=sp, acct=acct, feeds=feeds,
                           top_cache=top_cache, cfg=cfg)
