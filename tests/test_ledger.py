@@ -1082,19 +1082,6 @@ def _v2_open_event(
 
 
 
-@pytest.mark.parametrize(
-    "field, value, message",
-    [
-        ("risk_usd", None, "risk_usd"),
-        ("risk_pct", None, "risk_pct"),
-        ("equity_at_entry", None, "equity_at_entry"),
-        ("risk_usd", "49.99", "risk_usd must equal"),
-        ("risk_pct", "0.75", "risk_pct does not reconcile"),
-        ("risk_pct", "NaN", "finite and positive"),
-        ("equity_at_entry", "0", "finite and positive"),
-    ],
-)
-
 def test_v2_open_risk_reservation_is_atomic_and_rolls_back_over_cap(tmp_path):
     ledger = SQLiteLedger(tmp_path / "atomic-risk-reservation.db")
     for index in range(6):
@@ -1116,6 +1103,18 @@ def test_v2_open_risk_reservation_is_atomic_and_rolls_back_over_cap(tmp_path):
 
 
 
+@pytest.mark.parametrize(
+    "field, value, message",
+    [
+        ("risk_usd", None, "risk_usd"),
+        ("risk_pct", None, "risk_pct"),
+        ("equity_at_entry", None, "equity_at_entry"),
+        ("risk_usd", "49.99", "risk_usd must equal"),
+        ("risk_pct", "0.75", "risk_pct does not reconcile"),
+        ("risk_pct", "NaN", "finite and positive"),
+        ("equity_at_entry", "0", "finite and positive"),
+    ],
+)
 def test_v2_position_open_requires_reconciled_top_level_risk(
     tmp_path, field, value, message
 ):
