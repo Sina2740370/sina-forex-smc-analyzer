@@ -1454,3 +1454,34 @@ def test_append_validates_mark_references_active_position(tmp_path):
             "payload": {"unrealized_pnl": "1.00"},
         })
     assert ledger.read_events("paper-account") == []
+
+
+
+def test_append_rejects_out_of_order_position_marks(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "out-of-order-marks.db")
+    ledger.append_event({
+        **_position_event("PositionOpened", "open-mark-order"),
+        "occurred_at": "2026-01-01T00:00:00Z",
+    })
+    ledger.append_event({
+        "account_id": "paper-account",
+        "trade_id": "trade-lifetime-1",
+        "event_type": "PositionMarked",
+        "idempotency_key": "mark-newer",
+        "occurred_at": "2026-01-01T02:00:00Z",
+        "payload": {"unrealized_pnl": "12.00"},
+    })
+
+    with pytest.raises(LedgerError, match="older than the latest mark"):
+        ledger.append_event({
+            "account_id": "paper-account",
+            "trade_id": "trade-lifetime-1",
+            "event_type": "PositionMarked",
+            "idempotency_key": "mark-older",
+            "occurred_at": "2026-01-01T01:00:00Z",
+            "payload": {"unrealized_pnl": "-50.00"},
+        })
+
+    state = ledger.replay_account("paper-account", "1000.00")
+    assert state["open_positions"]["trade-lifetime-1"]["unrealized_pnl"] == "12.00"
+    assert len(ledger.read_events("paper-account")) == 2
