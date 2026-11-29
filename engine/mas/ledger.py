@@ -476,9 +476,11 @@ class SQLiteLedger:
 
 
     @staticmethod
-    def _project_open_risk_pct(events: Iterable[LedgerEvent]) -> Decimal:
-        """Calculate remaining open-position risk from the ordered event stream."""
-        positions: dict[str, tuple[Decimal, Decimal]] = {}
+    def _project_open_positions(
+        events: Iterable[LedgerEvent],
+    ) -> dict[str, tuple[Decimal, Decimal, str]]:
+        """Reconstruct remaining lots, risk and symbol for every open trade."""
+        positions: dict[str, tuple[Decimal, Decimal, str]] = {}
         for event in events:
             if event.event_type == "PositionOpened":
                 trade_id = event.trade_id
@@ -487,19 +489,25 @@ class SQLiteLedger:
                 payload = event.payload
                 try:
                     lots = Decimal(str(payload.get("lots", "0")))
-                    # Historical v1 events may not carry risk_pct; they remain
-                    # replayable but cannot contribute an invented reservation.
+                    # Historical v1 events may omit risk_pct; keep them replayable.
                     risk_pct = Decimal(str(payload.get("risk_pct") or "0"))
                 except (InvalidOperation, TypeError, ValueError) as exc:
                     raise LedgerError("open-position risk reservation is invalid") from exc
-                if not lots.is_finite() or lots <= 0 or not risk_pct.is_finite() or risk_pct < 0:
-                    raise LedgerError("open-position risk reservation must be finite and non-negative")
-                positions[trade_id] = (lots, risk_pct)
+                if (
+                    not lots.is_finite() or lots <= 0
+                    or not risk_pct.is_finite() or risk_pct < 0
+                ):
+                    raise LedgerError(
+                        "open-position risk reservation must be finite and non-negative"
+                    )
+                positions[trade_id] = (
+                    lots, risk_pct, str(payload.get("symbol") or "").strip().upper()
+                )
             elif event.event_type == "PositionPartiallyClosed":
                 trade_id = event.trade_id
                 if trade_id not in positions:
                     raise LedgerError("partial close has no open risk reservation")
-                lots, risk_pct = positions[trade_id]
+                lots, risk_pct, symbol = positions[trade_id]
                 try:
                     closed_lots = Decimal(str(event.payload.get("lots_closed", "0")))
                 except (InvalidOperation, TypeError, ValueError) as exc:
@@ -510,11 +518,13 @@ class SQLiteLedger:
                 if remaining == 0:
                     positions.pop(trade_id)
                 else:
-                    positions[trade_id] = (remaining, risk_pct * remaining / lots)
+                    positions[trade_id] = (
+                        remaining, risk_pct * remaining / lots, symbol
+                    )
             elif event.event_type == "PositionClosed":
                 if event.trade_id:
                     positions.pop(event.trade_id, None)
-        return sum((risk for _, risk in positions.values()), Decimal("0"))
+        return positions
 
     def append_event(
         self,
@@ -623,10 +633,29 @@ class SQLiteLedger:
                         raise LedgerError("max_open_risk_pct must be a finite non-negative decimal") from exc
                     if not risk_cap.is_finite() or risk_cap < 0:
                         raise LedgerError("max_open_risk_pct must be a finite non-negative decimal")
-                    reserved_risk = self._project_open_risk_pct(account_events)
+                    open_positions = self._project_open_positions(account_events)
+                    reserved_risk = sum(
+                        (risk for _, risk, _ in open_positions.values()), Decimal("0")
+                    )
                     if reserved_risk > risk_cap:
                         raise LedgerError(
                             f"concurrent open risk {reserved_risk}% exceeds atomic reservation cap {risk_cap}%"
+                        )
+                    if len(open_positions) > 3:
+                        raise LedgerError(
+                            "open trade count exceeds atomic reservation limit 3"
+                        )
+                    symbol_counts: dict[str, int] = {}
+                    for _, _, symbol in open_positions.values():
+                        if symbol:
+                            symbol_counts[symbol] = symbol_counts.get(symbol, 0) + 1
+                    duplicate_symbols = [
+                        symbol for symbol, count in symbol_counts.items() if count > 1
+                    ]
+                    if duplicate_symbols:
+                        raise LedgerError(
+                            "atomic reservation permits one open position per symbol: "
+                            + ", ".join(sorted(duplicate_symbols))
                         )
             conn.commit()
             return results
