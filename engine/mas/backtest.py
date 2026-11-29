@@ -265,7 +265,7 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                 "final_score": float(sig.final_score), "regime": sig.market_regime,
                 "session": sig.session, "sizing_result": sizing_snapshot,
             },
-        })
+        }, max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"])
         pos = {"trade_id": trade_id, "direction": sig.signal, "entry_time": now, "entry": entry,
                "sl": sl, "tp2": tp2, "lots": lots, "risk_usd": risk_usd,
                "sizing_result": execution_verdict.sizing_result,
