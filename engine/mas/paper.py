@@ -466,7 +466,10 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         "occurred_at": analysis_point,
         "payload": {"last_run_ts": analysis_point, "daily_risk_date": daily_risk_date},
     })
-    ledger.append_events(cycle_events)
+    ledger.append_events(
+        cycle_events,
+        max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
+    )
     projection = ledger.replay_account(account_id, initial_balance)
     state = _projection_to_paper_state(projection)
 
