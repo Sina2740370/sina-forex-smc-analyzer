@@ -149,6 +149,7 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
             lot_step="0.01", min_lot="0.01", max_lot="50", spec_version=spec_version,
             fx_rate=fx_rate, fx_timestamp=(fx_timestamp or "") if fx_rate else "",
             risk_config_hash=hashlib.sha256(json.dumps(RISK_RULES, sort_keys=True).encode()).hexdigest()[:16],
+            equity_at_sizing=str(Decimal(str(acct.equity))),
         )
     return RiskVerdict(approved, lots if approved else 0.0, risk_amount if approved else 0.0,
                        gates, rej, sizing_result)

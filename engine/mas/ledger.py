@@ -192,6 +192,7 @@ class SQLiteLedger:
             "sizing_id", "symbol", "direction", "entry_price", "stop_loss", "lots",
             "requested_risk", "actual_risk", "per_lot_risk", "lot_step",
             "min_lot", "max_lot", "spec_version", "risk_config_hash",
+            "equity_at_sizing",
         )
         missing = [key for key in required_text if key not in snapshot]
         if missing:
@@ -231,6 +232,11 @@ class SQLiteLedger:
         snap_stop = decimal_value(snapshot.get("stop_loss"), "sizing_result.stop_loss")
         requested = decimal_value(snapshot.get("requested_risk"), "sizing_result.requested_risk")
         actual = decimal_value(snapshot.get("actual_risk"), "sizing_result.actual_risk")
+        event_risk_usd = decimal_value(payload.get("risk_usd"), "risk_usd")
+        event_risk_pct = decimal_value(payload.get("risk_pct"), "risk_pct")
+        equity_at_sizing = decimal_value(
+            snapshot.get("equity_at_sizing"), "sizing_result.equity_at_sizing"
+        )
         per_lot = decimal_value(snapshot.get("per_lot_risk"), "sizing_result.per_lot_risk")
         lot_step = decimal_value(snapshot.get("lot_step"), "sizing_result.lot_step")
         min_lot = decimal_value(snapshot.get("min_lot"), "sizing_result.min_lot")
@@ -240,6 +246,13 @@ class SQLiteLedger:
             raise LedgerError("sizing_result lots/entry/stop do not match PositionOpened")
         if actual > requested or actual != per_lot * snap_lots:
             raise LedgerError("sizing_result risk arithmetic is inconsistent")
+        if event_risk_usd != actual:
+            raise LedgerError("PositionOpened risk_usd does not match sizing_result.actual_risk")
+        expected_risk_pct = actual / equity_at_sizing * Decimal("100")
+        if abs(event_risk_pct - expected_risk_pct) > Decimal("0.000001"):
+            raise LedgerError(
+                "PositionOpened risk_pct does not match sizing_result.actual_risk/equity_at_sizing"
+            )
         if min_lot > max_lot or not min_lot <= snap_lots <= max_lot:
             raise LedgerError("sizing_result lots are outside min/max bounds")
         if (snap_lots - min_lot) % lot_step != 0:
@@ -573,6 +586,7 @@ class SQLiteLedger:
         positions: dict[str, dict[str, Any]] = {}
         seen_trade_ids: set[str] = set()
         closed_trades: list[dict[str, Any]] = []
+        trade_settlements: dict[str, dict[str, Any]] = {}
         risk_lock_active = False
         consecutive_losses = 0
         daily_loss_pct = Decimal("0")
@@ -659,8 +673,8 @@ class SQLiteLedger:
                     "sl": payload.get("sl"),
                     "tp2": payload.get("tp2"),
                     "entry_time": payload.get("entry_time") or event.occurred_at,
-                    "risk_usd": payload.get("risk_usd", "0"),
-                    "risk_pct": payload.get("risk_pct", "0"),
+                    "risk_usd": dec(str(payload.get("risk_usd", "0")), "risk_usd"),
+                    "risk_pct": dec(str(payload.get("risk_pct", "0")), "risk_pct"),
                     "final_score": payload.get("final_score", 0.0),
                     "regime": payload.get("regime", ""),
                     "session": payload.get("session", ""),
@@ -709,29 +723,51 @@ class SQLiteLedger:
                 # historical opening equity. Caller-supplied deltas are retained in
                 # the event for audit/legacy compatibility, but must not be added:
                 # doing so counts the same realized loss twice.
-                closed_trades.append({
+                settlement = trade_settlements.setdefault(trade_id, {
                     "trade_id": trade_id,
                     "symbol": position["symbol"],
                     "direction": position["direction"],
                     "entry_time": position["entry_time"],
-                    "exit_time": payload.get("exit_time") or event.occurred_at,
                     "entry": str(position["entry_price"]),
-                    "exit": payload.get("exit_price", ""),
-                    "lots": str(closed_lots),
-                    "pnl_usd": str(net),
-                    "pnl_gross": str(gross),
-                    "commission": str(commission),
-                    "slippage": str(slippage),
-                    "swap": str(swap),
-                    "outcome": payload.get("outcome", "CLOSED"),
                     "session": position["session"],
                     "regime": position["regime"],
                     "final_score": position["final_score"],
+                    "lots": Decimal("0"),
+                    "pnl_usd": Decimal("0"),
+                    "pnl_gross": Decimal("0"),
+                    "commission": Decimal("0"),
+                    "slippage": Decimal("0"),
+                    "swap": Decimal("0"),
                 })
-                position["lots"] -= closed_lots
-                if position["lots"] == 0:
+                settlement["lots"] += closed_lots
+                settlement["pnl_usd"] += net
+                settlement["pnl_gross"] += gross
+                settlement["commission"] += commission
+                settlement["slippage"] += slippage
+                settlement["swap"] += swap
+                settlement["exit_time"] = payload.get("exit_time") or event.occurred_at
+                settlement["exit"] = payload.get("exit_price", "")
+                settlement["outcome"] = payload.get("outcome", "CLOSED")
+
+                remaining_lots = position["lots"] - closed_lots
+                if remaining_lots == 0:
+                    completed = trade_settlements.pop(trade_id)
+                    for field in ("lots", "pnl_usd", "pnl_gross", "commission", "slippage", "swap"):
+                        completed[field] = str(completed[field])
+                    closed_trades.append(completed)
                     positions.pop(trade_id)
                 else:
+                    remaining_ratio = remaining_lots / position["lots"]
+                    position["lots"] = remaining_lots
+                    snapshot = position.get("sizing_result")
+                    if isinstance(snapshot, Mapping) and isinstance(snapshot.get("per_lot_risk"), str):
+                        position["risk_usd"] = (
+                            dec(snapshot["per_lot_risk"], "sizing_result.per_lot_risk")
+                            * remaining_lots
+                        )
+                    else:
+                        position["risk_usd"] *= remaining_ratio
+                    position["risk_pct"] *= remaining_ratio
                     position["unrealized_pnl"] = Decimal("0")
                 if net < 0:
                     consecutive_losses += 1
@@ -881,6 +917,8 @@ class SQLiteLedger:
                 **position,
                 "lots": str(position["lots"]),
                 "entry_price": str(position["entry_price"]),
+                "risk_usd": str(position["risk_usd"]),
+                "risk_pct": str(position["risk_pct"]),
                 "unrealized_pnl": str(position["unrealized_pnl"]),
             }
             for trade_id, position in positions.items()

@@ -93,6 +93,7 @@ class SizingResult:
     rounding_mode: str = "ROUND_DOWN"
     risk_config_hash: str = ""
     reason: str = ""
+    equity_at_sizing: str = ""
 
 
 @dataclass
