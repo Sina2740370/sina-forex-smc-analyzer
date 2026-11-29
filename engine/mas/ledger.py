@@ -514,8 +514,13 @@ class SQLiteLedger:
                     positions.pop(event.trade_id, None)
         return sum((risk for _, risk in positions.values()), Decimal("0"))
 
-    def append_event(self, event: Mapping[str, Any]) -> tuple[LedgerEvent, bool]:
-        events = self.append_events([event])
+    def append_event(
+        self,
+        event: Mapping[str, Any],
+        *,
+        max_open_risk_pct: Decimal | str = Decimal("3.0"),
+    ) -> tuple[LedgerEvent, bool]:
+        events = self.append_events([event], max_open_risk_pct=max_open_risk_pct)
         return events[0]
 
     def append_events(
