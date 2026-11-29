@@ -143,7 +143,7 @@ def test_backtest_forced_exit_never_reads_candles_after_explicit_end(monkeypatch
         "time": times,
         "open": [1.1000, 1.1000, 1.1000],
         "high": [1.1010, 1.1010, 1.1200],
-        "low": [1.0990, 1.0990, 1.0990],
+        "low": [1.0990, 1.1000, 1.0990],
         "close": [1.1000, 1.1005, 1.1150],
         "volume": [100, 100, 100],
     })
