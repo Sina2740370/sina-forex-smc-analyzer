@@ -128,3 +128,46 @@ def test_non_usd_quote_currency_pnl_uses_exit_conversion_rate():
     sell = realized_pnl_usd("USDCAD", 1.20, 1.25, "SELL", 1.0)
     assert abs(buy - (-4166.666666666667)) < 1e-8
     assert abs(sell - (-4000.0)) < 1e-8
+
+
+def test_backtest_forced_exit_never_reads_candles_after_explicit_end(monkeypatch):
+    from types import SimpleNamespace
+    import engine.mas.backtest as backtest
+
+    times = pd.to_datetime([
+        "2026-01-01T00:00:00Z",
+        "2026-01-01T01:00:00Z",
+        "2026-01-01T02:00:00Z",
+    ])
+    frame = pd.DataFrame({
+        "time": times,
+        "open": [1.1000, 1.1000, 1.1000],
+        "high": [1.1010, 1.1010, 1.1200],
+        "low": [1.0990, 1.0990, 1.0990],
+        "close": [1.1000, 1.1005, 1.1150],
+        "volume": [100, 100, 100],
+    })
+
+    def buy_signal(*_args, **_kwargs):
+        return SimpleNamespace(
+            signal="BUY",
+            cand={"sl": 1.0990, "tp2": 1.1100},
+            final_score=75.0,
+            confidence=80.0,
+            market_regime="range",
+            session="London",
+            fingerprint=lambda: "temporal-boundary",
+        )
+
+    monkeypatch.setattr(backtest, "analyze_mas", buy_signal)
+    result = backtest.backtest_mas(
+        frame, "EURUSD",
+        start=times[0].isoformat(),
+        end=times[1].isoformat(),
+        step_hours=1,
+    )
+
+    assert len(result.trades) == 1
+    trade = result.trades[0]
+    assert trade.exit_time == times[1]
+    assert trade.exit_reason == "TIME_EXIT"
