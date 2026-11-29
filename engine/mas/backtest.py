@@ -119,6 +119,15 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
     t1 = pd.to_datetime(end, utc=True) if end else df["time"].iloc[-1]
     if t0 >= t1:      # بازه خالی (مثلاً تاریخچه کوتاه‌تر از دوره گرم‌شدن)
         return BTResult(symbol=symbol)
+
+    # The explicit end is a hard information boundary for every downstream
+    # operation, including forced TIME_EXIT settlement and top-down caches.
+    # Keep pre-start history for indicator warm-up, but never retain a candle
+    # whose timestamp is later than the requested end.
+    df = df.loc[df["time"] <= t1].reset_index(drop=True)
+    if df.empty or df["time"].iloc[-1] < t0:
+        return BTResult(symbol=symbol)
+
     step = pd.Timedelta(hours=step_hours)
 
     res = BTResult(symbol=symbol)
