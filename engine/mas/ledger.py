@@ -383,6 +383,7 @@ class SQLiteLedger:
         validator and independently checks the same persisted history.
         """
         positions: dict[str, Decimal] = {}
+        last_mark_at: dict[str, datetime] = {}
         seen_trade_ids: set[str] = set()
 
         def decimal_field(value: Any, field: str) -> Decimal:
@@ -414,11 +415,28 @@ class SQLiteLedger:
                     SQLiteLedger._validate_position_opened_v2(payload, trade_id)
                 seen_trade_ids.add(trade_id)
                 positions[trade_id] = lots
+                try:
+                    opened_at = datetime.fromisoformat(event.occurred_at.replace("Z", "+00:00"))
+                except (TypeError, ValueError):
+                    raise LedgerError("PositionOpened has an invalid occurred_at timestamp") from None
+                if opened_at.tzinfo is None:
+                    raise LedgerError("PositionOpened occurred_at must include a timezone")
+                last_mark_at[trade_id] = opened_at.astimezone(timezone.utc)
             elif event.event_type == "PositionMarked":
                 trade_id = event.trade_id or payload.get("trade_id")
                 if trade_id not in positions:
                     raise LedgerError("PositionMarked references an unknown position")
                 decimal_field(payload.get("unrealized_pnl"), "unrealized_pnl")
+                try:
+                    marked_at = datetime.fromisoformat(event.occurred_at.replace("Z", "+00:00"))
+                except (TypeError, ValueError):
+                    raise LedgerError("PositionMarked has an invalid occurred_at timestamp") from None
+                if marked_at.tzinfo is None:
+                    raise LedgerError("PositionMarked occurred_at must include a timezone")
+                marked_at = marked_at.astimezone(timezone.utc)
+                if marked_at < last_mark_at[trade_id]:
+                    raise LedgerError("PositionMarked timestamp is older than the latest mark")
+                last_mark_at[trade_id] = marked_at
             elif event.event_type in ("PositionPartiallyClosed", "PositionClosed"):
                 trade_id = event.trade_id or payload.get("trade_id")
                 if trade_id not in positions:
@@ -571,6 +589,7 @@ class SQLiteLedger:
         balance = dec(initial_balance, "initial_balance")
         realized = Decimal("0")
         positions: dict[str, dict[str, Any]] = {}
+        last_mark_at: dict[str, datetime] = {}
         seen_trade_ids: set[str] = set()
         closed_trades: list[dict[str, Any]] = []
         risk_lock_active = False
@@ -650,6 +669,13 @@ class SQLiteLedger:
                     raise LedgerError("opened lots must be positive")
                 if entry_price <= 0:
                     raise LedgerError("opened entry_price must be positive")
+                try:
+                    opened_at = datetime.fromisoformat(event.occurred_at.replace("Z", "+00:00"))
+                except (TypeError, ValueError):
+                    raise LedgerError("PositionOpened has an invalid occurred_at timestamp") from None
+                if opened_at.tzinfo is None:
+                    raise LedgerError("PositionOpened occurred_at must include a timezone")
+                last_mark_at[trade_id] = opened_at.astimezone(timezone.utc)
                 positions[trade_id] = {
                     "trade_id": trade_id,
                     "symbol": payload.get("symbol"),
@@ -671,6 +697,16 @@ class SQLiteLedger:
                 trade_id = event.trade_id or payload.get("trade_id")
                 if trade_id not in positions:
                     raise LedgerError("PositionMarked references an unknown position")
+                try:
+                    marked_at = datetime.fromisoformat(event.occurred_at.replace("Z", "+00:00"))
+                except (TypeError, ValueError):
+                    raise LedgerError("PositionMarked has an invalid occurred_at timestamp") from None
+                if marked_at.tzinfo is None:
+                    raise LedgerError("PositionMarked occurred_at must include a timezone")
+                marked_at = marked_at.astimezone(timezone.utc)
+                if marked_at < last_mark_at[trade_id]:
+                    raise LedgerError("PositionMarked timestamp is older than the latest mark")
+                last_mark_at[trade_id] = marked_at
                 positions[trade_id]["unrealized_pnl"] = dec(
                     payload.get("unrealized_pnl"), "unrealized_pnl"
                 )
