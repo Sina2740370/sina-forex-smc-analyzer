@@ -262,7 +262,15 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     # authoritative account, reset risk periods, settle positions, or append a
     # completed cycle. The check must happen before the first event for this run.
     last_run = state.get("last_run_ts")
-    if last_run:
+    # A legacy state snapshot may carry a wall-clock timestamp unrelated to
+    # the historical candle range being used to complete its first Ledger
+    # migration. Enforce monotonicity only after a durable modern Paper cycle
+    # exists; from that point onward the Ledger timestamp is authoritative.
+    has_committed_paper_cycle = any(
+        event.event_type == "PaperCycleCompleted"
+        for event in ledger.read_events(account_id)
+    )
+    if last_run and has_committed_paper_cycle:
         try:
             last_accepted_at = pd.to_datetime(last_run, utc=True, errors="raise")
         except (TypeError, ValueError) as exc:
