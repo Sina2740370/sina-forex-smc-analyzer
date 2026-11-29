@@ -1045,6 +1045,7 @@ def _v2_open_event(
         "lots": "0.50",
         "requested_risk": "50.00",
         "actual_risk": "50.00",
+        "equity_at_sizing": "10000.00",
         "per_lot_risk": "100.00",
         "lot_step": "0.01",
         "min_lot": "0.01",
@@ -1064,6 +1065,8 @@ def _v2_open_event(
         "entry_price": "1.10000",
         "sl": "1.09900",
         "tp2": "1.10200",
+        "risk_usd": "50.00",
+        "risk_pct": "0.50",
         "sizing_result": sizing,
     }
     if payload_overrides:
