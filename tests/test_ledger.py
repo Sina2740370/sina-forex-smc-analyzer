@@ -1094,6 +1094,28 @@ def _v2_open_event(
         ("equity_at_entry", "0", "finite and positive"),
     ],
 )
+
+def test_v2_open_risk_reservation_is_atomic_and_rolls_back_over_cap(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "atomic-risk-reservation.db")
+    for index in range(6):
+        event = _v2_open_event()
+        event["trade_id"] = f"trade-{index}"
+        event["idempotency_key"] = f"open-{index}"
+        ledger.append_event(event)
+
+    # Six 0.5% positions consume the exact 3.0% concurrent-risk cap.
+    assert len(ledger.read_events("paper-account")) == 6
+    rejected = _v2_open_event()
+    rejected["trade_id"] = "trade-over-cap"
+    rejected["idempotency_key"] = "open-over-cap"
+    with pytest.raises(LedgerError, match="atomic reservation cap"):
+        ledger.append_event(rejected)
+    events = ledger.read_events("paper-account")
+    assert len(events) == 6
+    assert "trade-over-cap" not in {event.trade_id for event in events}
+
+
+
 def test_v2_position_open_requires_reconciled_top_level_risk(
     tmp_path, field, value, message
 ):
