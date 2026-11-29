@@ -487,7 +487,9 @@ class SQLiteLedger:
                 payload = event.payload
                 try:
                     lots = Decimal(str(payload.get("lots", "0")))
-                    risk_pct = Decimal(str(payload.get("risk_pct", "0")))
+                    # Historical v1 events may not carry risk_pct; they remain
+                    # replayable but cannot contribute an invented reservation.
+                    risk_pct = Decimal(str(payload.get("risk_pct") or "0"))
                 except (InvalidOperation, TypeError, ValueError) as exc:
                     raise LedgerError("open-position risk reservation is invalid") from exc
                 if not lots.is_finite() or lots <= 0 or not risk_pct.is_finite() or risk_pct < 0:
