@@ -775,10 +775,21 @@ class SQLiteLedger:
                     "regime": position["regime"],
                     "final_score": position["final_score"],
                 })
-                position["lots"] -= closed_lots
-                if position["lots"] == 0:
+                remaining_lots = position["lots"] - closed_lots
+                if remaining_lots == 0:
                     positions.pop(trade_id)
                 else:
+                    # Open risk is exposure, not historical realized PnL. Release it
+                    # in exact proportion to the quantity closed so a partial exit
+                    # cannot leave the original full-position risk on the account.
+                    remaining_ratio = remaining_lots / position["lots"]
+                    position["lots"] = remaining_lots
+                    position["risk_usd"] = str(
+                        dec(position.get("risk_usd", "0"), "risk_usd") * remaining_ratio
+                    )
+                    position["risk_pct"] = str(
+                        dec(position.get("risk_pct", "0"), "risk_pct") * remaining_ratio
+                    )
                     position["unrealized_pnl"] = Decimal("0")
                 if net < 0:
                     consecutive_losses += 1
