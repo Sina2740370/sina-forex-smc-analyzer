@@ -178,12 +178,12 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
     new_risk_pct = (risk_amount / acct.equity * 100.0) if acct.equity > 0 else 0.0
     g("R-CONC", acct.open_risk_pct + new_risk_pct <= RISK_RULES["max_concurrent_risk_pct"],
       f"ریسک همزمان {acct.open_risk_pct:.2f}% + ریسک جدید {new_risk_pct:.2f}% از سقف عبور می‌کند")
-    daily_budget_used = acct.daily_loss_pct + acct.open_risk_pct + new_risk_pct
-    weekly_budget_used = acct.weekly_loss_pct + acct.open_risk_pct + new_risk_pct
-    g("R-DAY", daily_budget_used <= RISK_RULES["max_daily_loss_pct"],
-      f"مصرف بودجه روزانه: زیان تحقق‌یافته {acct.daily_loss_pct:.2f}% + ریسک باز {acct.open_risk_pct:.2f}% + ریسک جدید {new_risk_pct:.2f}%؛ سقف {RISK_RULES['max_daily_loss_pct']:.2f}%")
-    g("R-WK", weekly_budget_used <= RISK_RULES["max_weekly_loss_pct"],
-      f"مصرف بودجه هفتگی: زیان تحقق‌یافته {acct.weekly_loss_pct:.2f}% + ریسک باز {acct.open_risk_pct:.2f}% + ریسک جدید {new_risk_pct:.2f}%؛ سقف {RISK_RULES['max_weekly_loss_pct']:.2f}%")
+    # Realized daily/weekly loss budgets are distinct from concurrent open exposure.
+    # Existing open risk is governed independently by R-CONC above.
+    g("R-DAY", acct.daily_loss_pct + new_risk_pct <= RISK_RULES["max_daily_loss_pct"],
+      f"ضرر روزانه {acct.daily_loss_pct:.2f}% + ریسک جدید {new_risk_pct:.2f}% از سقف عبور می‌کند")
+    g("R-WK", acct.weekly_loss_pct + new_risk_pct <= RISK_RULES["max_weekly_loss_pct"],
+      f"ضرر هفتگی {acct.weekly_loss_pct:.2f}% + ریسک جدید {new_risk_pct:.2f}% از سقف عبور می‌کند")
     g("R-SYM", acct.per_symbol_open.get(symbol, 0) < RISK_RULES["max_per_symbol"],
       "یک معامله باز در همین جفت‌ارز وجود دارد")
     loss_streak_locked = acct.risk_lock_active or acct.consecutive_losses >= RISK_RULES["consecutive_losses_stop"]
