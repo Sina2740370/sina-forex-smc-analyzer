@@ -121,6 +121,37 @@ def test_mas_walkforward_no_lookahead():
 
 
 
+def test_risk_agent_daily_budget_includes_existing_open_risk():
+    account = AccountState(
+        equity=10_000,
+        open_risk_pct=1.8,
+        daily_loss_pct=0.1,
+    )
+    verdict = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000, acct=account
+    )
+    assert not verdict.approved
+    day_gate = next(g for g in verdict.gates if g.gate == "R-DAY")
+    assert not day_gate.passed
+    assert "ریسک باز 1.80%" in day_gate.detail
+
+
+def test_risk_agent_weekly_budget_includes_existing_open_risk():
+    account = AccountState(
+        equity=10_000,
+        open_risk_pct=5.7,
+        weekly_loss_pct=0.1,
+    )
+    verdict = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000, acct=account
+    )
+    assert not verdict.approved
+    week_gate = next(g for g in verdict.gates if g.gate == "R-WK")
+    assert not week_gate.passed
+    assert "ریسک باز 5.70%" in week_gate.detail
+
+
+
 @pytest.mark.parametrize("account", [
     AccountState(open_risk_pct=-0.01),
     AccountState(daily_loss_pct=float("nan")),
