@@ -1183,7 +1183,7 @@ def test_v2_sizing_snapshot_survives_database_restart_and_replay(tmp_path):
         ({"actual_risk": "51.00"}, "risk arithmetic is inconsistent", None),
         (
             {"lots": "0.505", "actual_risk": "50.500", "requested_risk": "51.000"},
-            "lot_step",
+            "risk_usd must equal",
             {"lots": "0.505"},
         ),
         ({"max_lot": "0.40"}, "outside min/max", None),
