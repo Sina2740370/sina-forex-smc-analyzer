@@ -253,13 +253,15 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
         sizing_snapshot = asdict(execution_verdict.sizing_result)
         ledger.append_event({
             "account_id": ledger_account_id, "trade_id": trade_id,
-            "event_type": "PositionOpened", "idempotency_key": f"bt-open:{trade_id}",
+            "event_type": "PositionOpened", "schema_version": 2,
+            "idempotency_key": f"bt-open:{trade_id}",
             "occurred_at": pd.Timestamp(now).isoformat(),
             "payload": {
                 "symbol": symbol, "direction": sig.signal, "lots": str(lots),
                 "entry_price": str(entry), "sl": str(sl), "tp2": str(tp2),
                 "entry_time": pd.Timestamp(now).isoformat(), "risk_usd": str(risk_usd),
                 "risk_pct": str(risk_usd / equity * 100.0),
+                "equity_at_entry": str(equity),
                 "final_score": float(sig.final_score), "regime": sig.market_regime,
                 "session": sig.session, "sizing_result": sizing_snapshot,
             },
