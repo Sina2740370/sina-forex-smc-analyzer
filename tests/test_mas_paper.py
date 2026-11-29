@@ -736,3 +736,25 @@ def test_paper_settlement_and_analysis_share_one_common_asof_timestamp(
     assert pd.Timestamp(_state(out)["last_run_ts"]) == expected
     assert result["results"]["GBPUSD"]["signal"] == "WAIT"
     assert result["results"]["USDJPY"]["signal"] == "WAIT"
+
+
+def test_paper_rejects_backwards_timestamp_before_appending_events(env):
+    root, data_dir, frame = env
+    out = root / "paper-monotonic-time"
+    latest = pd.Timestamp(frame["time"].iloc[-1])
+    earliest = pd.Timestamp(frame["time"].iloc[0])
+
+    run_paper(
+        str(data_dir), ["EURUSD"], out_dir=str(out), feeds=None, now=latest
+    )
+    ledger = SQLiteLedger(out / "ledger.sqlite3")
+    before = ledger.read_events("paper")
+    before_ids = [event.event_id for event in before]
+
+    with pytest.raises(ValueError, match="timestamp moved backwards"):
+        run_paper(
+            str(data_dir), ["EURUSD"], out_dir=str(out), feeds=None, now=earliest
+        )
+
+    after = ledger.read_events("paper")
+    assert [event.event_id for event in after] == before_ids
