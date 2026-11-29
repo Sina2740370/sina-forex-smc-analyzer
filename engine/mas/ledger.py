@@ -240,6 +240,16 @@ class SQLiteLedger:
             raise LedgerError("sizing_result lots/entry/stop do not match PositionOpened")
         if actual > requested or actual != per_lot * snap_lots:
             raise LedgerError("sizing_result risk arithmetic is inconsistent")
+
+        risk_usd = decimal_value(payload.get("risk_usd"), "risk_usd")
+        risk_pct = decimal_value(payload.get("risk_pct"), "risk_pct")
+        equity_at_entry = decimal_value(payload.get("equity_at_entry"), "equity_at_entry")
+        if risk_usd != actual:
+            raise LedgerError("risk_usd must equal sizing_result.actual_risk")
+        expected_risk_pct = (risk_usd / equity_at_entry) * Decimal("100")
+        if abs(risk_pct - expected_risk_pct) > Decimal("0.000001"):
+            raise LedgerError("risk_pct does not reconcile to risk_usd/equity_at_entry")
+
         if min_lot > max_lot or not min_lot <= snap_lots <= max_lot:
             raise LedgerError("sizing_result lots are outside min/max bounds")
         if (snap_lots - min_lot) % lot_step != 0:
@@ -687,6 +697,7 @@ class SQLiteLedger:
                     "entry_time": payload.get("entry_time") or event.occurred_at,
                     "risk_usd": payload.get("risk_usd", "0"),
                     "risk_pct": payload.get("risk_pct", "0"),
+                    "equity_at_entry": payload.get("equity_at_entry", "0"),
                     "final_score": payload.get("final_score", 0.0),
                     "regime": payload.get("regime", ""),
                     "session": payload.get("session", ""),
