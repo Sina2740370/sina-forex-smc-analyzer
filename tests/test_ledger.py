@@ -1064,6 +1064,9 @@ def _v2_open_event(
         "entry_price": "1.10000",
         "sl": "1.09900",
         "tp2": "1.10200",
+        "risk_usd": "50.00",
+        "risk_pct": "0.50",
+        "equity_at_entry": "10000.00",
         "sizing_result": sizing,
     }
     if payload_overrides:
@@ -1076,6 +1079,42 @@ def _v2_open_event(
         "schema_version": 2,
         "payload": payload,
     }
+
+
+
+@pytest.mark.parametrize(
+    "field, value, message",
+    [
+        ("risk_usd", None, "risk_usd"),
+        ("risk_pct", None, "risk_pct"),
+        ("equity_at_entry", None, "equity_at_entry"),
+        ("risk_usd", "49.99", "risk_usd must equal"),
+        ("risk_pct", "0.75", "risk_pct does not reconcile"),
+        ("risk_pct", "NaN", "finite and positive"),
+        ("equity_at_entry", "0", "finite and positive"),
+    ],
+)
+def test_v2_position_open_requires_reconciled_top_level_risk(
+    tmp_path, field, value, message
+):
+    ledger = SQLiteLedger(tmp_path / "ledger-v2-risk-reconciliation.db")
+    event = _v2_open_event()
+    if value is None:
+        event["payload"].pop(field)
+    else:
+        event["payload"][field] = value
+    with pytest.raises(LedgerError, match=message):
+        ledger.append_event(event)
+    assert ledger.read_events("paper-account") == []
+
+
+def test_v2_position_open_replay_preserves_reconciled_risk_snapshot(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "ledger-v2-risk-replay.db")
+    ledger.append_event(_v2_open_event())
+    position = ledger.replay_account("paper-account", "10000.00")["open_positions"]["trade-v2"]
+    assert position["risk_usd"] == "50.00"
+    assert position["risk_pct"] == "0.50"
+    assert position["equity_at_entry"] == "10000.00"
 
 
 def test_v2_position_open_requires_and_preserves_authorized_sizing_snapshot(tmp_path):
