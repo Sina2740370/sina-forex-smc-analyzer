@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from engine.mas.paper import attribution, run_paper
+from engine.mas.ledger import SQLiteLedger
 
 from tests.test_engine import make_15m
 
