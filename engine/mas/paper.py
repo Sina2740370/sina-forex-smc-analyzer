@@ -469,6 +469,8 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     ledger.append_events(
         cycle_events,
         max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
+        max_open_trades=RISK_RULES["max_open_trades"],
+        max_per_symbol=RISK_RULES["max_per_symbol"],
     )
     projection = ledger.replay_account(account_id, initial_balance)
     state = _projection_to_paper_state(projection)
