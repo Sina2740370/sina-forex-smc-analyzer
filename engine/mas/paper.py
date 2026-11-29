@@ -257,6 +257,22 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
             t_now[symbol] = analysis_at
 
     analysis_point = analysis_at.isoformat()
+
+    # Temporal integrity: never let an older requested snapshot mutate the
+    # authoritative account, reset risk periods, settle positions, or append a
+    # completed cycle. The check must happen before the first event for this run.
+    last_run = state.get("last_run_ts")
+    if last_run:
+        try:
+            last_accepted_at = pd.to_datetime(last_run, utc=True, errors="raise")
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError("Paper Ledger contains an invalid last_run_ts") from exc
+        if analysis_at < last_accepted_at:
+            raise ValueError(
+                "Paper analysis timestamp moved backwards: "
+                f"{analysis_point} < {last_accepted_at.isoformat()}"
+            )
+
     daily_risk_date = pd.Timestamp(analysis_point).date().isoformat()
     if state.get("daily_risk_date") != daily_risk_date:
         ledger.append_event({
