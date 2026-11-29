@@ -1125,6 +1125,33 @@ def test_v2_position_open_requires_and_preserves_authorized_sizing_snapshot(tmp_
     assert projection["open_positions"]["trade-v2"]["sizing_result"]["sizing_id"] == "size-001"
 
 
+
+
+def test_v2_partial_close_releases_open_risk_proportionally(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "ledger-v2-partial-risk.db")
+    ledger.append_event(_v2_open_event())
+    ledger.append_event({
+        "account_id": "paper-account",
+        "trade_id": "trade-v2",
+        "event_type": "PositionPartiallyClosed",
+        "idempotency_key": "v2-partial-close",
+        "occurred_at": "2026-11-18T10:00:00+00:00",
+        "payload": {
+            "lots_closed": "0.20",
+            "pnl_gross": "10.00",
+            "commission": "0",
+            "slippage": "0",
+            "swap": "0",
+        },
+    })
+
+    position = ledger.replay_account("paper-account", "10000.00")["open_positions"]["trade-v2"]
+    assert position["lots"] == "0.30"
+    assert Decimal(position["risk_usd"]) == Decimal("30.00")
+    assert Decimal(position["risk_pct"]) == Decimal("0.30")
+
+
+
 def test_v2_sizing_snapshot_survives_database_restart_and_replay(tmp_path):
     path = tmp_path / "ledger-v2-restart.db"
     original = SQLiteLedger(path)
