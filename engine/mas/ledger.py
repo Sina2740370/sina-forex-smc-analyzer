@@ -474,11 +474,56 @@ class SQLiteLedger:
                 else:
                     positions[trade_id] = remaining
 
+
+    @staticmethod
+    def _project_open_risk_pct(events: Iterable[LedgerEvent]) -> Decimal:
+        """Calculate remaining open-position risk from the ordered event stream."""
+        positions: dict[str, tuple[Decimal, Decimal]] = {}
+        for event in events:
+            if event.event_type == "PositionOpened":
+                trade_id = event.trade_id
+                if not trade_id:
+                    raise LedgerError("PositionOpened requires trade_id for risk reservation")
+                payload = event.payload
+                try:
+                    lots = Decimal(str(payload.get("lots", "0")))
+                    risk_pct = Decimal(str(payload.get("risk_pct", "0")))
+                except (InvalidOperation, TypeError, ValueError) as exc:
+                    raise LedgerError("open-position risk reservation is invalid") from exc
+                if not lots.is_finite() or lots <= 0 or not risk_pct.is_finite() or risk_pct < 0:
+                    raise LedgerError("open-position risk reservation must be finite and non-negative")
+                positions[trade_id] = (lots, risk_pct)
+            elif event.event_type == "PositionPartiallyClosed":
+                trade_id = event.trade_id
+                if trade_id not in positions:
+                    raise LedgerError("partial close has no open risk reservation")
+                lots, risk_pct = positions[trade_id]
+                try:
+                    closed_lots = Decimal(str(event.payload.get("lots_closed", "0")))
+                except (InvalidOperation, TypeError, ValueError) as exc:
+                    raise LedgerError("partial-close lots are invalid") from exc
+                if not closed_lots.is_finite() or closed_lots <= 0 or closed_lots > lots:
+                    raise LedgerError("partial-close lots exceed reserved position quantity")
+                remaining = lots - closed_lots
+                if remaining == 0:
+                    positions.pop(trade_id)
+                else:
+                    positions[trade_id] = (remaining, risk_pct * remaining / lots)
+            elif event.event_type == "PositionClosed":
+                if event.trade_id:
+                    positions.pop(event.trade_id, None)
+        return sum((risk for _, risk in positions.values()), Decimal("0"))
+
     def append_event(self, event: Mapping[str, Any]) -> tuple[LedgerEvent, bool]:
         events = self.append_events([event])
         return events[0]
 
-    def append_events(self, events: Iterable[Mapping[str, Any]]) -> list[tuple[LedgerEvent, bool]]:
+    def append_events(
+        self,
+        events: Iterable[Mapping[str, Any]],
+        *,
+        max_open_risk_pct: Decimal | str = Decimal("3.0"),
+    ) -> list[tuple[LedgerEvent, bool]]:
         prepared = [self._validate_input(event) for event in events]
         if not prepared:
             return []
@@ -557,9 +602,25 @@ class SQLiteLedger:
                     "SELECT * FROM ledger_events WHERE account_id=? ORDER BY sequence ASC",
                     (account_id,),
                 ).fetchall()
-                self._validate_position_lifecycle_events(
-                    self._row_to_event(row) for row in rows
-                )
+                account_events = [self._row_to_event(row) for row in rows]
+                self._validate_position_lifecycle_events(account_events)
+                if any(
+                    item["account_id"] == account_id
+                    and item["event_type"] == "PositionOpened"
+                    and item["schema_version"] >= 2
+                    for item in prepared
+                ):
+                    try:
+                        risk_cap = Decimal(str(max_open_risk_pct))
+                    except (InvalidOperation, TypeError, ValueError) as exc:
+                        raise LedgerError("max_open_risk_pct must be a finite non-negative decimal") from exc
+                    if not risk_cap.is_finite() or risk_cap < 0:
+                        raise LedgerError("max_open_risk_pct must be a finite non-negative decimal")
+                    reserved_risk = self._project_open_risk_pct(account_events)
+                    if reserved_risk > risk_cap:
+                        raise LedgerError(
+                            f"concurrent open risk {reserved_risk}% exceeds atomic reservation cap {risk_cap}%"
+                        )
             conn.commit()
             return results
         except Exception:
