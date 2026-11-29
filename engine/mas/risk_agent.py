@@ -67,12 +67,83 @@ def _pip_value_usd(symbol: str, price: float) -> float:
     return v if spec["quote_is_usd"] else v / price
 
 
+def _validate_account_state(acct: AccountState) -> list[str]:
+    """Validate untrusted account projections before they can influence risk gates."""
+    import math
+
+    errors: list[str] = []
+
+    def finite_number(name: str, value, *, positive: bool = False,
+                      non_negative: bool = False) -> None:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            errors.append(f"{name} must be a numeric value")
+            return
+        if not math.isfinite(float(value)):
+            errors.append(f"{name} must be finite")
+            return
+        if positive and value <= 0:
+            errors.append(f"{name} must be positive")
+        if non_negative and value < 0:
+            errors.append(f"{name} cannot be negative")
+
+    if not isinstance(acct, AccountState):
+        return ["account state must be an AccountState instance"]
+
+    finite_number("equity", acct.equity, positive=True)
+    finite_number("open_risk_pct", acct.open_risk_pct, non_negative=True)
+    # Ledger projections store loss magnitudes as non-negative percentages.
+    finite_number("daily_loss_pct", acct.daily_loss_pct, non_negative=True)
+    finite_number("weekly_loss_pct", acct.weekly_loss_pct, non_negative=True)
+
+    for name in ("open_trades", "consecutive_losses"):
+        value = getattr(acct, name)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            errors.append(f"{name} must be a non-negative integer")
+
+    if not isinstance(acct.risk_lock_active, bool):
+        errors.append("risk_lock_active must be boolean")
+
+    if not isinstance(acct.per_symbol_open, dict):
+        errors.append("per_symbol_open must be a mapping")
+    else:
+        total_symbol_positions = 0
+        for symbol, count in acct.per_symbol_open.items():
+            if not isinstance(symbol, str) or not symbol.strip():
+                errors.append("per_symbol_open keys must be non-empty symbols")
+                continue
+            if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+                errors.append(f"per_symbol_open[{symbol!r}] must be a non-negative integer")
+                continue
+            total_symbol_positions += count
+        if (isinstance(acct.open_trades, int) and not isinstance(acct.open_trades, bool)
+                and total_symbol_positions > acct.open_trades):
+            errors.append("per_symbol_open total cannot exceed open_trades")
+
+    news = acct.imminent_news_minutes
+    if isinstance(news, bool) or not isinstance(news, (int, float)) or not math.isfinite(float(news)):
+        errors.append("imminent_news_minutes must be finite numeric data")
+    elif news != -1 and news < 0:
+        errors.append("imminent_news_minutes must be -1 (unavailable) or non-negative")
+
+    return errors
+
+
 def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: float,
                   price: float, acct: AccountState | None = None,
                   size_factor: float = 1.0, fx_timestamp: str | None = None) -> RiskVerdict:
     """سیگنال کاندید را مستقل می‌سنجد؛ خروجی تأیید/رد + حجم لات."""
-    acct = acct or AccountState()
+    acct = AccountState() if acct is None else acct
     gates, rej = [], []
+
+    state_errors = _validate_account_state(acct)
+    if state_errors:
+        detail = "; ".join(state_errors)
+        return RiskVerdict(
+            False, 0.0, 0.0,
+            [GateResult("R-STATE", False, detail)],
+            [f"R-STATE: {detail}"],
+            None,
+        )
 
     def g(name: str, ok: bool, detail: str = ""):
         gates.append(GateResult(name, ok, detail))
