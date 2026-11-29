@@ -531,8 +531,15 @@ class SQLiteLedger:
         event: Mapping[str, Any],
         *,
         max_open_risk_pct: Decimal | str = Decimal("3.0"),
+        max_open_trades: int = 3,
+        max_per_symbol: int = 1,
     ) -> tuple[LedgerEvent, bool]:
-        events = self.append_events([event], max_open_risk_pct=max_open_risk_pct)
+        events = self.append_events(
+            [event],
+            max_open_risk_pct=max_open_risk_pct,
+            max_open_trades=max_open_trades,
+            max_per_symbol=max_per_symbol,
+        )
         return events[0]
 
     def append_events(
@@ -540,7 +547,13 @@ class SQLiteLedger:
         events: Iterable[Mapping[str, Any]],
         *,
         max_open_risk_pct: Decimal | str = Decimal("3.0"),
+        max_open_trades: int = 3,
+        max_per_symbol: int = 1,
     ) -> list[tuple[LedgerEvent, bool]]:
+        if isinstance(max_open_trades, bool) or not isinstance(max_open_trades, int) or max_open_trades < 1:
+            raise LedgerError("max_open_trades must be a positive integer")
+        if isinstance(max_per_symbol, bool) or not isinstance(max_per_symbol, int) or max_per_symbol < 1:
+            raise LedgerError("max_per_symbol must be a positive integer")
         prepared = [self._validate_input(event) for event in events]
         if not prepared:
             return []
@@ -641,20 +654,21 @@ class SQLiteLedger:
                         raise LedgerError(
                             f"concurrent open risk {reserved_risk}% exceeds atomic reservation cap {risk_cap}%"
                         )
-                    if len(open_positions) > 3:
+                    if len(open_positions) > max_open_trades:
                         raise LedgerError(
-                            "open trade count exceeds atomic reservation limit 3"
+                            f"open trade count {len(open_positions)} exceeds atomic reservation limit {max_open_trades}"
                         )
                     symbol_counts: dict[str, int] = {}
                     for _, _, symbol in open_positions.values():
                         if symbol:
                             symbol_counts[symbol] = symbol_counts.get(symbol, 0) + 1
                     duplicate_symbols = [
-                        symbol for symbol, count in symbol_counts.items() if count > 1
+                        symbol for symbol, count in symbol_counts.items()
+                        if count > max_per_symbol
                     ]
                     if duplicate_symbols:
                         raise LedgerError(
-                            "atomic reservation permits one open position per symbol: "
+                            f"atomic reservation permits at most {max_per_symbol} open position(s) per symbol: "
                             + ", ".join(sorted(duplicate_symbols))
                         )
             conn.commit()
