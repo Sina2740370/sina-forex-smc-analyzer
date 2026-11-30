@@ -297,7 +297,8 @@ class SQLiteLedger:
         normalized = dict(event)
         for key in ("account_id", "event_type", "idempotency_key"):
             if not isinstance(normalized[key], str) or not normalized[key].strip():
-                raise ValueError(f"{key} must be a non-empty string")        if normalized["event_type"] not in SUPPORTED_EVENT_TYPES:
+                raise ValueError(f"{key} must be a non-empty string")
+        if normalized["event_type"] not in SUPPORTED_EVENT_TYPES:
             raise LedgerError(f"unsupported event_type: {normalized['event_type']}")
         payload = normalized["payload"]
         if not isinstance(payload, Mapping):
