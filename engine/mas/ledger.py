@@ -297,8 +297,7 @@ class SQLiteLedger:
         normalized = dict(event)
         for key in ("account_id", "event_type", "idempotency_key"):
             if not isinstance(normalized[key], str) or not normalized[key].strip():
-                raise ValueError(f"{key} must be a non-empty string")
-        if normalized["event_type"] not in SUPPORTED_EVENT_TYPES:
+                raise ValueError(f"{key} must be a non-empty string")        if normalized["event_type"] not in SUPPORTED_EVENT_TYPES:
             raise LedgerError(f"unsupported event_type: {normalized['event_type']}")
         payload = normalized["payload"]
         if not isinstance(payload, Mapping):
@@ -534,12 +533,23 @@ class SQLiteLedger:
         max_open_trades: int = 3,
         max_per_symbol: int = 1,
     ) -> tuple[LedgerEvent, bool]:
-        events = self.append_events(
-            [event],
-            max_open_risk_pct=max_open_risk_pct,
-            max_open_trades=max_open_trades,
-            max_per_symbol=max_per_symbol,
+        # Non-position events (e.g. daily/weekly reset markers) do not
+        # reserve exposure. Avoid forwarding reservation kwargs for them so
+        # append_events instrumentation/decorators with the legacy signature
+        # remain compatible. V2 opens carry the configured atomic limits.
+        is_v2_position_open = (
+            event.get("event_type") == "PositionOpened"
+            and event.get("schema_version", 1) == 2
         )
+        if is_v2_position_open:
+            events = self.append_events(
+                [event],
+                max_open_risk_pct=max_open_risk_pct,
+                max_open_trades=max_open_trades,
+                max_per_symbol=max_per_symbol,
+            )
+        else:
+            events = self.append_events([event])
         return events[0]
 
     def append_events(
@@ -597,8 +607,7 @@ class SQLiteLedger:
                         "WHERE account_id=? AND event_type='PositionOpened' AND trade_id=? LIMIT 1",
                         identity,
                     ).fetchone()
-                    if prior_open is not None:
-                        raise LedgerConflictError(
+                    if prior_open is not None:                        raise LedgerConflictError(
                             "trade_id has already been used by a PositionOpened event"
                         )
                     new_trade_ids.add(identity)
@@ -668,7 +677,7 @@ class SQLiteLedger:
                     ]
                     if duplicate_symbols:
                         raise LedgerError(
-                            f"atomic reservation permits at most {max_per_symbol} open position(s) per symbol: "
+                            f"one open position per symbol (atomic reservation limit {max_per_symbol}): "
                             + ", ".join(sorted(duplicate_symbols))
                         )
             conn.commit()
@@ -897,8 +906,7 @@ class SQLiteLedger:
                     position["lots"] = remaining_lots
                     position["risk_usd"] = str(
                         dec(position.get("risk_usd", "0"), "risk_usd") * remaining_ratio
-                    )
-                    position["risk_pct"] = str(
+                    )                    position["risk_pct"] = str(
                         dec(position.get("risk_pct", "0"), "risk_pct") * remaining_ratio
                     )
                     position["unrealized_pnl"] = Decimal("0")
