@@ -907,7 +907,8 @@ class SQLiteLedger:
                     position["lots"] = remaining_lots
                     position["risk_usd"] = str(
                         dec(position.get("risk_usd", "0"), "risk_usd") * remaining_ratio
-                    )                    position["risk_pct"] = str(
+                    )
+                    position["risk_pct"] = str(
                         dec(position.get("risk_pct", "0"), "risk_pct") * remaining_ratio
                     )
                     position["unrealized_pnl"] = Decimal("0")
