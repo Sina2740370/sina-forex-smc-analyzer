@@ -65,11 +65,13 @@ def test_legacy_daily_loss_is_carried_conservatively_once():
     assert week == pytest.approx(2.5)
 
 
-def test_rejects_non_chronological_events_and_non_monotonic_snapshots():
+def test_out_of_order_close_events_are_accounted_without_reordering_the_snapshot():
     state = new_accounting_state(10_000, "2026-12-01T10:00:00+00:00")
     equity = apply_realized_pnl(state, 10_000, -10, "2026-12-01T11:00:00+00:00")
-    with pytest.raises(ValueError, match="chronological"):
-        apply_realized_pnl(state, equity, -5, "2026-12-01T10:30:00+00:00")
+    equity = apply_realized_pnl(state, equity, -5, "2026-12-01T10:30:00+00:00")
+    assert equity == pytest.approx(9_985)
+    assert loss_percentages(state)[0] == pytest.approx(0.15)
+    assert state["last_event_ts"] == "2026-12-01T11:00:00+00:00"
     with pytest.raises(ValueError, match="monotonic"):
         roll_accounting(state, equity, "2026-11-30T23:59:00+00:00")
 
