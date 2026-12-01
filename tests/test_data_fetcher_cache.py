@@ -106,7 +106,7 @@ def _fresh_topdown_records(now):
     import pandas as pd
 
     return {
-        "1wk": [{"time": (now - pd.Timedelta(days=3)).isoformat()}],
+        "1wk": [{"time": (now - pd.Timedelta(days=8)).isoformat()}],
         "1d": [{"time": (now - pd.Timedelta(days=2)).isoformat()}],
         "4h": [{"time": (now - pd.Timedelta(hours=8)).isoformat()}],
         "1h": [{"time": (now - pd.Timedelta(hours=2)).isoformat()}],
@@ -139,7 +139,7 @@ def test_fetch_topdown_rejects_stale_data_on_every_timeframe(monkeypatch, timefr
     assert timeframe in result["error"] and "کهنه" in result["error"]
 
 
-@pytest.mark.parametrize("timeframe", ["1h", "4h", "1d"])
+@pytest.mark.parametrize("timeframe", ["1h", "4h", "1d", "1wk"])
 def test_fetch_topdown_rejects_forming_higher_timeframe_candle(monkeypatch, timeframe):
     import pandas as pd
 
