@@ -80,10 +80,21 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
         acct.weekly_loss_pct, acct.imminent_news_minutes,
     )
     try:
-        numeric_inputs = tuple(float(v) for v in (entry, sl, tp2, price, size_factor, *account_numbers))
-        finite_inputs = all(math.isfinite(v) for v in numeric_inputs)
+        account_values = tuple(float(v) for v in account_numbers)
+        account_numbers_finite = all(math.isfinite(v) for v in account_values)
     except (TypeError, ValueError, OverflowError):
+        account_values = (0.0, float("inf"), float("inf"), float("inf"), -1.0)
+        account_numbers_finite = False
+
+    try:
+        input_values = tuple(float(v) for v in (entry, sl, tp2, price, size_factor))
+        finite_inputs = all(math.isfinite(v) for v in input_values) and account_numbers_finite
+    except (TypeError, ValueError, OverflowError):
+        input_values = (0.0, 0.0, 0.0, 0.0, 1.0)
         finite_inputs = False
+
+    entry_n, sl_n, tp2_n, price_n, size_factor_n = input_values
+    equity_n, open_risk_n, daily_loss_n, weekly_loss_n, news_minutes_n = account_values
 
     counters_valid = (
         isinstance(acct.open_trades, int) and not isinstance(acct.open_trades, bool)
@@ -98,14 +109,14 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
                 for v in acct.per_symbol_open.values())
     )
     account_valid = (
-        finite_inputs and counters_valid and per_symbol_valid
-        and acct.equity > 0 and acct.open_risk_pct >= 0
-        and acct.daily_loss_pct >= 0 and acct.weekly_loss_pct >= 0
+        account_numbers_finite and counters_valid and per_symbol_valid
+        and equity_n > 0 and open_risk_n >= 0
+        and daily_loss_n >= 0 and weekly_loss_n >= 0
     )
     inputs_valid = (
         finite_inputs and account_valid
-        and entry > 0 and sl > 0 and tp2 > 0 and price > 0
-        and acct.equity > 0 and 0.1 <= size_factor <= 1.0
+        and entry_n > 0 and sl_n > 0 and tp2_n > 0 and price_n > 0
+        and equity_n > 0 and 0.1 <= size_factor_n <= 1.0
     )
 
     # Keep gate evaluation total even when a caller supplies malformed state.
@@ -115,25 +126,29 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
     safe_consecutive_losses = (
         acct.consecutive_losses if counters_valid else RISK_RULES["consecutive_losses_stop"]
     )
-    safe_open_risk_pct = float(acct.open_risk_pct) if finite_inputs else float("inf")
-    safe_daily_loss_pct = float(acct.daily_loss_pct) if finite_inputs else float("inf")
-    safe_weekly_loss_pct = float(acct.weekly_loss_pct) if finite_inputs else float("inf")
-    safe_news_minutes = float(acct.imminent_news_minutes) if finite_inputs else -1.0
+    safe_open_risk_pct = open_risk_n
+    safe_daily_loss_pct = daily_loss_n
+    safe_weekly_loss_pct = weekly_loss_n
+    safe_news_minutes = news_minutes_n
     safe_per_symbol_open = acct.per_symbol_open if isinstance(acct.per_symbol_open, dict) else {}
 
     direction_valid = direction in ("BUY", "SELL")
-    risk_dist = abs(entry - sl) if inputs_valid else 0.0
-    stop_valid = direction_valid and ((sl < entry) if direction == "BUY" else (sl > entry))
-    target_valid = direction_valid and ((tp2 > entry) if direction == "BUY" else (tp2 < entry))
-    rr = abs(tp2 - entry) / risk_dist if risk_dist > 0 else 0.0
-    risk_usd_full = acct.equity * RISK_RULES["risk_per_trade_pct"] / 100.0 if inputs_valid else 0.0
+    risk_dist = abs(entry_n - sl_n) if inputs_valid else 0.0
+    stop_valid = inputs_valid and direction_valid and (
+        (sl_n < entry_n) if direction == "BUY" else (sl_n > entry_n)
+    )
+    target_valid = inputs_valid and direction_valid and (
+        (tp2_n > entry_n) if direction == "BUY" else (tp2_n < entry_n)
+    )
+    rr = abs(tp2_n - entry_n) / risk_dist if risk_dist > 0 else 0.0
+    risk_usd_full = equity_n * RISK_RULES["risk_per_trade_pct"] / 100.0 if inputs_valid else 0.0
     lots, risk_amount = 0.0, 0.0
     pips = risk_dist / SYM_SPEC[symbol]["pip"] if symbol in SYM_SPEC else 0.0
     sizing_error = ""
     if inputs_valid and direction_valid and stop_valid and target_valid and symbol in SYM_SPEC:
         try:
-            requested_risk = risk_usd_full * max(0.1, size_factor)
-            lots, risk_amount = size_lots_for_risk(symbol, entry, sl, requested_risk)
+            requested_risk = risk_usd_full * max(0.1, size_factor_n)
+            lots, risk_amount = size_lots_for_risk(symbol, entry_n, sl_n, requested_risk)
         except (KeyError, ValueError, ArithmeticError) as exc:
             sizing_error = str(exc)
     else:
@@ -152,7 +167,7 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
       f"ضرر هفتگی {safe_weekly_loss_pct:.1f}% ≥ سقف")
     g("R-SYM", safe_per_symbol_open.get(symbol, 0) < RISK_RULES["max_per_symbol"],
       "یک معامله باز در همین جفت‌ارز وجود دارد")
-    g("R-ADDTOLOSS", safe_consecutive_losses < RISK_RULES["consecutive_losses_stop"] or size_factor < 1.0,
+    g("R-ADDTOLOSS", safe_consecutive_losses < RISK_RULES["consecutive_losses_stop"] or size_factor_n < 1.0,
       "سه ضرر متوالی → توقف تا بازبینی")
     g("R-DIR", direction_valid and stop_valid and target_valid,
       "جهت معامله یا سمت SL/TP با BUY/SELL سازگار نیست")
