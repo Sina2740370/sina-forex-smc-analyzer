@@ -135,3 +135,35 @@ def test_risk_agent_blocks_realized_daily_and_weekly_limits():
     )
     assert not daily.approved and any(g.gate == "R-DAY" and not g.passed for g in daily.gates)
     assert not weekly.approved and any(g.gate == "R-WK" and not g.passed for g in weekly.gates)
+
+
+def test_pending_paper_journal_cycle_recovers_exactly_once(tmp_path):
+    from engine.mas.accounting import trade_event_id
+    from engine.mas.paper import (
+        _journal_cycle_ids, _load_all_trades, _recover_pending_journal, _write_state_atomic,
+    )
+
+    trade = {
+        "symbol": "EURUSD", "direction": "BUY",
+        "entry_time": "2026-12-01T10:00:00+00:00",
+        "exit_time": "2026-12-01T11:00:00+00:00",
+        "entry": 1.1, "exit": 1.099, "lots": 1.0, "pnl_usd": -100.0,
+    }
+    trade["event_id"] = trade_event_id(trade)
+    record = {"cycle": 12, "closed": [trade], "opened": [], "equity": 9_900.0}
+    state = {
+        "runs": 12, "equity": 9_900.0, "last_run_ts": "2026-12-01T12:00:00+00:00",
+        "open_positions": [], "pending_journal_record": record,
+        "pending_journal_events": [trade],
+    }
+    state_path = str(tmp_path / "state.json")
+    journal_path = str(tmp_path / "journal.jsonl")
+    _write_state_atomic(state_path, state)
+
+    _recover_pending_journal(state_path, journal_path, state)
+    _recover_pending_journal(state_path, journal_path, state)
+
+    assert state["pending_journal_record"] is None
+    assert state["pending_journal_events"] == []
+    assert _journal_cycle_ids(journal_path) == {12}
+    assert len(_load_all_trades(journal_path)) == 1
