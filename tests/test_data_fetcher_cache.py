@@ -99,13 +99,25 @@ def test_fetch_topdown_rejects_unclosed_m15_candle(monkeypatch):
     assert "بسته نشده" in result["error"]
 
 
+def _fresh_topdown_records(now):
+    import pandas as pd
+
+    return {
+        "1wk": [{"time": (now - pd.Timedelta(days=3)).isoformat()}],
+        "1d": [{"time": (now - pd.Timedelta(days=2)).isoformat()}],
+        "4h": [{"time": (now - pd.Timedelta(hours=8)).isoformat()}],
+        "1h": [{"time": (now - pd.Timedelta(hours=2)).isoformat()}],
+        "15m": [{"time": (now - pd.Timedelta(minutes=30)).isoformat()}],
+    }
+
+
 @pytest.mark.parametrize(
     ("timeframe", "age"),
     [
-        ("15m", "1h"),
-        ("1h", "4h"),
-        ("4h", "16h"),
-        ("1d", "4d"),
+        ("15m", "90m"),
+        ("1h", "5h"),
+        ("4h", "17h"),
+        ("1d", "5d"),
         ("1wk", "11d"),
     ],
 )
@@ -114,7 +126,7 @@ def test_fetch_topdown_rejects_stale_data_on_every_timeframe(monkeypatch, timefr
 
     now = pd.Timestamp("2026-11-16T10:15:00+00:00")
     stale_open = now - pd.Timedelta(age)
-    records = _topdown_records()
+    records = _fresh_topdown_records(now)
     records[timeframe] = [{"time": stale_open.isoformat()}]
     monkeypatch.setattr(data_fetcher, "MIN_CANDLES", 1)
     monkeypatch.setattr(data_fetcher, "fetch_ohlcv", lambda symbol, tf: records[tf])
@@ -129,7 +141,7 @@ def test_fetch_topdown_rejects_forming_higher_timeframe_candle(monkeypatch, time
     import pandas as pd
 
     now = pd.Timestamp("2026-11-16T10:15:00+00:00")
-    records = _topdown_records()
+    records = _fresh_topdown_records(now)
     records[timeframe] = [{"time": (now - pd.Timedelta(minutes=30)).isoformat()}]
     monkeypatch.setattr(data_fetcher, "MIN_CANDLES", 1)
     monkeypatch.setattr(data_fetcher, "fetch_ohlcv", lambda symbol, tf: records[tf])
