@@ -220,3 +220,21 @@ def test_risk_agent_rejects_invalid_account_state(account):
     )
     assert not verdict.approved
     assert any(g.gate == "R-ACCOUNT" and not g.passed for g in verdict.gates)
+
+
+def test_risk_agent_halves_size_after_two_losses_and_hard_stops_after_three():
+    half = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(consecutive_losses=2),
+    )
+    assert half.approved
+    assert half.lots == pytest.approx(0.5)
+    assert half.risk_amount == pytest.approx(50.0)
+
+    stopped = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(consecutive_losses=3),
+        size_factor=0.5,
+    )
+    assert not stopped.approved
+    assert any(g.gate == "R-ADDTOLOSS" and not g.passed for g in stopped.gates)
