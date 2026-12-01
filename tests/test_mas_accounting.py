@@ -98,3 +98,40 @@ def test_realized_event_id_is_idempotent():
     assert equity == pytest.approx(9_900)
     assert replayed == pytest.approx(9_900)
     assert loss_percentages(state)[0] == pytest.approx(1.0)
+
+
+def test_paper_journal_deduplicates_trade_events_and_preserves_cycle_ids(tmp_path):
+    from engine.mas.accounting import trade_event_id
+    from engine.mas.paper import (
+        _append_journal_record, _journal_cycle_ids, _journal_event_ids, _load_all_trades,
+    )
+
+    trade = {
+        "symbol": "EURUSD", "direction": "BUY",
+        "entry_time": "2026-12-01T10:00:00+00:00",
+        "exit_time": "2026-12-01T11:00:00+00:00",
+        "entry": 1.1, "exit": 1.099, "lots": 1.0, "pnl_usd": -100.0,
+    }
+    trade["event_id"] = trade_event_id(trade)
+    journal = str(tmp_path / "journal.jsonl")
+    _append_journal_record(journal, {"cycle": 7, "closed": [trade]})
+    _append_journal_record(journal, {"cycle": 8, "closed": [trade]})
+
+    assert _journal_cycle_ids(journal) == {7, 8}
+    assert trade["event_id"] in _journal_event_ids(journal)
+    assert len(_load_all_trades(journal)) == 1
+
+
+def test_risk_agent_blocks_realized_daily_and_weekly_limits():
+    from engine.mas.risk_agent import AccountState, evaluate_risk
+
+    daily = evaluate_risk(
+        "EURUSD", "BUY", 1.1, 1.099, 1.102, 1.1,
+        acct=AccountState(daily_loss_pct=3.0),
+    )
+    weekly = evaluate_risk(
+        "EURUSD", "BUY", 1.1, 1.099, 1.102, 1.1,
+        acct=AccountState(weekly_loss_pct=6.0),
+    )
+    assert not daily.approved and any(g.gate == "R-DAY" and not g.passed for g in daily.gates)
+    assert not weekly.approved and any(g.gate == "R-WK" and not g.passed for g in weekly.gates)
