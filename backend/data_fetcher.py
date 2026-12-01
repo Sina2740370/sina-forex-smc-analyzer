@@ -263,6 +263,10 @@ def fetch_topdown(symbol: str, now=None) -> dict:
 
         if tf == "1wk":
             age_minutes = (snapshot - last_open).total_seconds() / 60.0
+            # A weekly candle is accepted only after a conservative full-week
+            # completion window; prefer delayed confirmed data to a forming bar.
+            if age_minutes < 8640:
+                return {"error": "آخرین کندل 1wk هنوز بسته نشده است"}
             if age_minutes > max_age_minutes[tf]:
                 return {"error": f"داده 1wk کهنه است ({age_minutes:.0f} دقیقه از شروع آخرین کندل گذشته)"}
             continue
