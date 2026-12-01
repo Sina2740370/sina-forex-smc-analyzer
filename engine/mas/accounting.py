@@ -100,8 +100,8 @@ def apply_realized_pnl(
 ) -> float:
     """Apply one closed-trade event exactly once, preserving current-period baselines.
 
-    Events must be supplied in nondecreasing event-time order. A delayed event from a
-    previous day/week adjusts the current period's opening equity, not its PnL.
+    Delayed/out-of-order close events are supported: prior-period PnL adjusts the
+    current period's opening equity, while same-period PnL accumulates net.
     """
     equity_d = _decimal(equity, "equity")
     pnl_d = _decimal(pnl_usd, "pnl_usd")
@@ -113,8 +113,6 @@ def apply_realized_pnl(
         raise ValueError("realized event would leave non-positive equity")
 
     previous_event = state.get("last_event_ts")
-    if previous_event and event_dt < _utc(previous_event):
-        raise ValueError("realized events must be applied in chronological order")
 
     snapshot = _utc(state["last_snapshot_ts"])
     if event_dt > snapshot:
@@ -138,7 +136,8 @@ def apply_realized_pnl(
             _decimal(state["week_start_equity"], "week_start_equity") + pnl_d
         )
 
-    state["last_event_ts"] = event_dt.isoformat()
+    latest_event = max(event_dt, _utc(previous_event)) if previous_event else event_dt
+    state["last_event_ts"] = latest_event.isoformat()
     if event_id is not None:
         applied.append(event_id)
     return float(equity_d + pnl_d)
