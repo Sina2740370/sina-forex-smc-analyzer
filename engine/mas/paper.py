@@ -19,6 +19,7 @@ from dataclasses import asdict
 import pandas as pd
 
 from .aggregator import analyze_mas
+from .accounting import (apply_realized_pnl, loss_percentages, new_accounting_state, roll_accounting)
 from .backtest import _advance_position
 from .contracts import BUY
 from .portfolio import _csv_path
@@ -34,7 +35,8 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     state_p = os.path.join(out_dir, "state.json")
     journal_p = os.path.join(out_dir, "journal.jsonl")
     state = {"equity": equity or RISK_RULES["equity_default"], "consecutive_losses": 0,
-             "daily_loss_pct": 0.0, "open_positions": [], "runs": 0}
+             "daily_loss_pct": 0.0, "weekly_loss_pct": 0.0,
+             "open_positions": [], "runs": 0}
     if os.path.exists(state_p):
         state.update(json.load(open(state_p)))
 
@@ -68,6 +70,16 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
 
     analysis_point = analysis_at.isoformat()
 
+    # Migrate legacy Paper state once. The old daily counter accumulated planned
+    # risk rather than realized PnL, so retain it conservatively for this period.
+    accounting = state.get("accounting")
+    if not accounting:
+        accounting = new_accounting_state(
+            state["equity"], analysis_at,
+            legacy_daily_loss_pct=state.get("daily_loss_pct", 0.0),
+        )
+        state["accounting"] = accounting
+
     # --- ۱) تسویه معاملات باز ---
     closed, still_open = [], []
     for pos in state["open_positions"]:
@@ -85,21 +97,30 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         d = 1 if pos["direction"] == BUY else -1
         pnl = (exit_px - pos["entry"]) / spec.pip * d * \
             pip_value_usd(sym, pos["entry"]) * pos["lots"]
-        state["equity"] += pnl
-        if was_loss:
-            state["consecutive_losses"] += 1
-            state["daily_loss_pct"] = round(state["daily_loss_pct"]
-                                            + pos["risk_usd"] / state["equity"] * 100, 3)
-        else:
-            state["consecutive_losses"] = 0
         closed.append({**pos, "exit": exit_px, "exit_time": str(exit_time),
                        "pnl_usd": round(pnl, 2), "outcome": "SL" if was_loss else "TP"})
+
+    # Apply close events in timestamp order. A non-chronological event is a hard
+    # accounting error; never silently corrupt period baselines.
+    closed.sort(key=lambda trade: pd.Timestamp(trade["exit_time"]))
+    for trade in closed:
+        state["equity"] = apply_realized_pnl(
+            accounting, state["equity"], trade["pnl_usd"], trade["exit_time"]
+        )
+        if trade["pnl_usd"] < 0:
+            state["consecutive_losses"] += 1
+        else:
+            state["consecutive_losses"] = 0
+
+    roll_accounting(accounting, state["equity"], analysis_at)
+    state["daily_loss_pct"], state["weekly_loss_pct"] = loss_percentages(accounting)
 
     # --- ۲) تحلیل با وضعیت واقعی حساب ---
     acct = AccountState(equity=state["equity"],
                         open_trades=len(still_open),
                         open_risk_pct=sum(p.get("risk_pct", 0.0) for p in still_open),
                         daily_loss_pct=state["daily_loss_pct"],
+                        weekly_loss_pct=state["weekly_loss_pct"],
                         consecutive_losses=state["consecutive_losses"],
                         per_symbol_open={p["symbol"]: 1 for p in still_open})
     new_signals, results = [], {}
@@ -156,6 +177,9 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         f.write(json.dumps({"cycle": state["runs"], "ts": pd.Timestamp.now(tz="UTC").isoformat(),
                             "analysis_point": state["last_run_ts"],
                             "equity": round(state["equity"], 2),
+                            "daily_loss_pct": state["daily_loss_pct"],
+                            "weekly_loss_pct": state["weekly_loss_pct"],
+                            "accounting": accounting,
                             "closed": closed, "opened": new_signals,
                             "open_count": len(still_open) + len(new_signals),
                             "summary": {s: {k: r.get(k) for k in ("signal", "wait_reason")}
