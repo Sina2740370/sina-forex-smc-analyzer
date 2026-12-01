@@ -200,3 +200,22 @@ def test_decimal_sizing_returned_risk_never_exceeds_budget_near_step_boundary():
         lots, actual = size_lots_for_risk("EURUSD", 1.1000, 1.0990, budget)
         assert Decimal(str(actual)) <= Decimal(str(budget))
         assert lots in (0.99, 1.0)
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        AccountState(imminent_news_minutes=float("nan")),
+        AccountState(open_risk_pct=float("nan")),
+        AccountState(daily_loss_pct=float("inf")),
+        AccountState(weekly_loss_pct=-0.1),
+        AccountState(open_trades=-1),
+        AccountState(consecutive_losses=-1),
+    ],
+)
+def test_risk_agent_rejects_invalid_account_state(account):
+    verdict = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000, acct=account
+    )
+    assert not verdict.approved
+    assert any(g.gate == "R-ACCOUNT" and not g.passed for g in verdict.gates)
