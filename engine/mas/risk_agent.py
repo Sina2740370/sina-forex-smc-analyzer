@@ -107,6 +107,20 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
         and entry > 0 and sl > 0 and tp2 > 0 and price > 0
         and acct.equity > 0 and 0.1 <= size_factor <= 1.0
     )
+
+    # Keep gate evaluation total even when a caller supplies malformed state.
+    # R-ACCOUNT will veto the candidate; safe sentinels prevent TypeError from
+    # masking that deterministic rejection.
+    safe_open_trades = acct.open_trades if counters_valid else RISK_RULES["max_open_trades"]
+    safe_consecutive_losses = (
+        acct.consecutive_losses if counters_valid else RISK_RULES["consecutive_losses_stop"]
+    )
+    safe_open_risk_pct = float(acct.open_risk_pct) if finite_inputs else float("inf")
+    safe_daily_loss_pct = float(acct.daily_loss_pct) if finite_inputs else float("inf")
+    safe_weekly_loss_pct = float(acct.weekly_loss_pct) if finite_inputs else float("inf")
+    safe_news_minutes = float(acct.imminent_news_minutes) if finite_inputs else -1.0
+    safe_per_symbol_open = acct.per_symbol_open if isinstance(acct.per_symbol_open, dict) else {}
+
     direction_valid = direction in ("BUY", "SELL")
     risk_dist = abs(entry - sl) if inputs_valid else 0.0
     stop_valid = direction_valid and ((sl < entry) if direction == "BUY" else (sl > entry))
@@ -128,17 +142,17 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
     g("R-ACCOUNT", account_valid,
       "وضعیت حساب دارای مقدار نامعتبر، غیرمتناهی یا شمارنده منفی است")
     g("R-RR", rr >= RISK_RULES["min_rr"] - 1e-9, f"RR={rr:.2f} < {RISK_RULES['min_rr']}")
-    g("R-OPEN", acct.open_trades < RISK_RULES["max_open_trades"],
-      f"معاملات باز {acct.open_trades} ≥ {RISK_RULES['max_open_trades']}")
-    g("R-CONC", acct.open_risk_pct + RISK_RULES["risk_per_trade_pct"] <= RISK_RULES["max_concurrent_risk_pct"],
-      f"ریسک همزمان {acct.open_risk_pct:.1f}% > {RISK_RULES['max_concurrent_risk_pct']}%")
-    g("R-DAY", acct.daily_loss_pct < RISK_RULES["max_daily_loss_pct"],
-      f"ضرر روزانه {acct.daily_loss_pct:.1f}% ≥ سقف")
-    g("R-WK", acct.weekly_loss_pct < RISK_RULES["max_weekly_loss_pct"],
-      f"ضرر هفتگی {acct.weekly_loss_pct:.1f}% ≥ سقف")
-    g("R-SYM", acct.per_symbol_open.get(symbol, 0) < RISK_RULES["max_per_symbol"],
+    g("R-OPEN", safe_open_trades < RISK_RULES["max_open_trades"],
+      f"معاملات باز {safe_open_trades} ≥ {RISK_RULES['max_open_trades']}")
+    g("R-CONC", safe_open_risk_pct + RISK_RULES["risk_per_trade_pct"] <= RISK_RULES["max_concurrent_risk_pct"],
+      f"ریسک همزمان {safe_open_risk_pct:.1f}% > {RISK_RULES['max_concurrent_risk_pct']}%")
+    g("R-DAY", safe_daily_loss_pct < RISK_RULES["max_daily_loss_pct"],
+      f"ضرر روزانه {safe_daily_loss_pct:.1f}% ≥ سقف")
+    g("R-WK", safe_weekly_loss_pct < RISK_RULES["max_weekly_loss_pct"],
+      f"ضرر هفتگی {safe_weekly_loss_pct:.1f}% ≥ سقف")
+    g("R-SYM", safe_per_symbol_open.get(symbol, 0) < RISK_RULES["max_per_symbol"],
       "یک معامله باز در همین جفت‌ارز وجود دارد")
-    g("R-ADDTOLOSS", acct.consecutive_losses < RISK_RULES["consecutive_losses_stop"] or size_factor < 1.0,
+    g("R-ADDTOLOSS", safe_consecutive_losses < RISK_RULES["consecutive_losses_stop"] or size_factor < 1.0,
       "سه ضرر متوالی → توقف تا بازبینی")
     g("R-DIR", direction_valid and stop_valid and target_valid,
       "جهت معامله یا سمت SL/TP با BUY/SELL سازگار نیست")
@@ -147,9 +161,9 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
     g("R-SIZE", lots > 0 and risk_amount > 0,
       sizing_error or "حجم پس از گرد کردن محافظه‌کارانه کمتر از حداقل لات است")
 
-    if acct.imminent_news_minutes >= 0:
-        g("R-NEWS", acct.imminent_news_minutes > RISK_RULES["news_buffer_minutes"],
-          f"خبر پرتأثیر در {acct.imminent_news_minutes:.0f} دقیقه‌ای (پنجره ±{RISK_RULES['news_buffer_minutes']} دقیقه)")
+    if safe_news_minutes >= 0:
+        g("R-NEWS", safe_news_minutes > RISK_RULES["news_buffer_minutes"],
+          f"خبر پرتأثیر در {safe_news_minutes:.0f} دقیقه‌ای (پنجره ±{RISK_RULES['news_buffer_minutes']} دقیقه)")
     # اگر تقویم نبود R-NEWS با «نامعلوم» ثبت می‌شود؛ در گیت G6 کل سیستم با هشدار مدیریت می‌کند
     else:
         gates.append(GateResult("R-NEWS", True, "تقویم خبری در دسترس نیست — کنترل در G6 با هشدار"))
