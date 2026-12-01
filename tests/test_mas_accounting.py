@@ -1,0 +1,81 @@
+import pytest
+
+from engine.mas.accounting import (
+    apply_realized_pnl,
+    loss_percentages,
+    new_accounting_state,
+    roll_accounting,
+)
+
+
+def test_realized_loss_uses_actual_net_pnl_not_initial_trade_risk():
+    state = new_accounting_state(10_000, "2026-12-01T10:00:00+00:00")
+    equity = apply_realized_pnl(state, 10_000, -125.50, "2026-12-01T11:00:00+00:00")
+    day, week = loss_percentages(state)
+    assert equity == pytest.approx(9_874.50)
+    assert day == pytest.approx(1.255)
+    assert week == pytest.approx(1.255)
+
+
+def test_realized_profit_offsets_losses_within_the_same_period():
+    state = new_accounting_state(10_000, "2026-12-01T10:00:00+00:00")
+    equity = apply_realized_pnl(state, 10_000, -200, "2026-12-01T11:00:00+00:00")
+    equity = apply_realized_pnl(state, equity, 75, "2026-12-01T12:00:00+00:00")
+    day, week = loss_percentages(state)
+    assert equity == pytest.approx(9_875)
+    assert day == pytest.approx(1.25)
+    assert week == pytest.approx(1.25)
+
+
+def test_daily_roll_resets_day_but_preserves_week_realized_loss():
+    state = new_accounting_state(10_000, "2026-12-01T10:00:00+00:00")
+    equity = apply_realized_pnl(state, 10_000, -100, "2026-12-01T11:00:00+00:00")
+    roll_accounting(state, equity, "2026-12-02T00:00:00+00:00")
+    day, week = loss_percentages(state)
+    assert day == 0
+    assert week == pytest.approx(1.0)
+    assert state["day_start_equity"] == pytest.approx(9_900)
+
+
+def test_iso_week_roll_resets_week_and_day():
+    state = new_accounting_state(10_000, "2026-12-06T22:00:00+00:00")
+    equity = apply_realized_pnl(state, 10_000, -300, "2026-12-06T23:00:00+00:00")
+    roll_accounting(state, equity, "2026-12-07T00:00:00+00:00")
+    day, week = loss_percentages(state)
+    assert day == 0
+    assert week == 0
+    assert state["week_key"] == "2026-W50"
+
+
+def test_delayed_prior_day_event_adjusts_current_day_opening_equity():
+    state = new_accounting_state(9_900, "2026-12-02T00:00:00+00:00")
+    equity = apply_realized_pnl(state, 9_900, -100, "2026-12-01T23:00:00+00:00")
+    day, week = loss_percentages(state)
+    assert equity == pytest.approx(9_800)
+    assert day == 0
+    assert week == pytest.approx(2.0)
+    assert state["day_start_equity"] == pytest.approx(9_800)
+
+
+def test_legacy_daily_loss_is_carried_conservatively_once():
+    state = new_accounting_state(10_000, "2026-12-01T10:00:00+00:00", 2.5)
+    day, week = loss_percentages(state)
+    assert day == pytest.approx(2.5)
+    assert week == pytest.approx(2.5)
+
+
+def test_rejects_non_chronological_events_and_non_monotonic_snapshots():
+    state = new_accounting_state(10_000, "2026-12-01T10:00:00+00:00")
+    equity = apply_realized_pnl(state, 10_000, -10, "2026-12-01T11:00:00+00:00")
+    with pytest.raises(ValueError, match="chronological"):
+        apply_realized_pnl(state, equity, -5, "2026-12-01T10:30:00+00:00")
+    with pytest.raises(ValueError, match="monotonic"):
+        roll_accounting(state, equity, "2026-11-30T23:59:00+00:00")
+
+
+def test_rejects_naive_timestamp_and_non_positive_resulting_equity():
+    with pytest.raises(ValueError, match="timezone"):
+        new_accounting_state(10_000, "2026-12-01T10:00:00")
+    state = new_accounting_state(100, "2026-12-01T10:00:00+00:00")
+    with pytest.raises(ValueError, match="non-positive equity"):
+        apply_realized_pnl(state, 100, -100, "2026-12-01T11:00:00+00:00")
