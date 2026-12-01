@@ -155,6 +155,7 @@ def test_pending_paper_journal_cycle_recovers_exactly_once(tmp_path):
         "runs": 12, "equity": 9_900.0, "last_run_ts": "2026-12-01T12:00:00+00:00",
         "open_positions": [], "pending_journal_record": record,
         "pending_journal_events": [trade],
+        "accounting": {"applied_event_ids": [trade["event_id"]]},
     }
     state_path = str(tmp_path / "state.json")
     journal_path = str(tmp_path / "journal.jsonl")
@@ -165,5 +166,6 @@ def test_pending_paper_journal_cycle_recovers_exactly_once(tmp_path):
 
     assert state["pending_journal_record"] is None
     assert state["pending_journal_events"] == []
+    assert state["accounting"]["applied_event_ids"] == []
     assert _journal_cycle_ids(journal_path) == {12}
     assert len(_load_all_trades(journal_path)) == 1
