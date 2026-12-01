@@ -19,7 +19,7 @@ from dataclasses import asdict
 import pandas as pd
 
 from .aggregator import analyze_mas
-from .accounting import (apply_realized_pnl, loss_percentages, new_accounting_state, roll_accounting)
+from .accounting import (apply_realized_pnl, loss_percentages, new_accounting_state, roll_accounting, trade_event_id)
 from .backtest import _advance_position
 from .contracts import BUY
 from .portfolio import _csv_path
@@ -36,9 +36,27 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     journal_p = os.path.join(out_dir, "journal.jsonl")
     state = {"equity": equity or RISK_RULES["equity_default"], "consecutive_losses": 0,
              "daily_loss_pct": 0.0, "weekly_loss_pct": 0.0,
-             "open_positions": [], "runs": 0}
+             "open_positions": [], "runs": 0, "pending_journal_events": []}
     if os.path.exists(state_p):
         state.update(json.load(open(state_p)))
+
+    # Recover a journal append interrupted after the atomic state commit.
+    pending = state.get("pending_journal_events", [])
+    if pending:
+        known_ids = _journal_event_ids(journal_p)
+        missing = [trade for trade in pending if trade.get("event_id") not in known_ids]
+        if missing:
+            _append_journal_record(journal_p, {
+                "cycle": state.get("runs", 0),
+                "ts": pd.Timestamp.now(tz="UTC").isoformat(),
+                "analysis_point": state.get("last_run_ts"),
+                "equity": round(state["equity"], 2),
+                "closed": missing, "opened": [],
+                "open_count": len(state.get("open_positions", [])),
+                "recovered_pending_events": True,
+            })
+        state["pending_journal_events"] = []
+        _write_state_atomic(state_p, state)
 
     spec_of = {s: get_spec(s) for s in symbols}
     dfs, t_now = {}, {}
@@ -104,8 +122,10 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     # accounting error; never silently corrupt period baselines.
     closed.sort(key=lambda trade: pd.Timestamp(trade["exit_time"]))
     for trade in closed:
+        trade["event_id"] = trade_event_id(trade)
         state["equity"] = apply_realized_pnl(
-            accounting, state["equity"], trade["pnl_usd"], trade["exit_time"]
+            accounting, state["equity"], trade["pnl_usd"], trade["exit_time"],
+            event_id=trade["event_id"],
         )
         if trade["pnl_usd"] < 0:
             state["consecutive_losses"] += 1
@@ -173,19 +193,24 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     state["runs"] = state.get("runs", 0) + 1
     state["last_run_ts"] = analysis_point if t_now else None
     state.pop("open_positions_hist", None)
-    with open(journal_p, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"cycle": state["runs"], "ts": pd.Timestamp.now(tz="UTC").isoformat(),
-                            "analysis_point": state["last_run_ts"],
-                            "equity": round(state["equity"], 2),
-                            "daily_loss_pct": state["daily_loss_pct"],
-                            "weekly_loss_pct": state["weekly_loss_pct"],
-                            "accounting": accounting,
-                            "closed": closed, "opened": new_signals,
-                            "open_count": len(still_open) + len(new_signals),
-                            "summary": {s: {k: r.get(k) for k in ("signal", "wait_reason")}
-                                        for s, r in results.items()}},
-                           ensure_ascii=False, default=str) + "\n")
-    json.dump(state, open(state_p, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+    # Commit account state + pending journal events atomically first. The pending
+    # list makes a crash between state persistence and journal append recoverable.
+    state["pending_journal_events"] = closed
+    _write_state_atomic(state_p, state)
+    _append_journal_record(journal_p, {
+        "cycle": state["runs"], "ts": pd.Timestamp.now(tz="UTC").isoformat(),
+        "analysis_point": state["last_run_ts"],
+        "equity": round(state["equity"], 2),
+        "daily_loss_pct": state["daily_loss_pct"],
+        "weekly_loss_pct": state["weekly_loss_pct"],
+        "accounting": accounting,
+        "closed": closed, "opened": new_signals,
+        "open_count": len(still_open) + len(new_signals),
+        "summary": {s: {k: r.get(k) for k in ("signal", "wait_reason")}
+                    for s, r in results.items()},
+    })
+    state["pending_journal_events"] = []
+    _write_state_atomic(state_p, state)
 
     trades = _load_all_trades(journal_p)
     return {"cycle": state["runs"], "equity": round(state["equity"], 2),
@@ -194,14 +219,53 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
             "attribution": attribution(trades, state["equity"])}
 
 
+def _write_state_atomic(state_p: str, state: dict) -> None:
+    temp_path = state_p + ".tmp"
+    with open(temp_path, "w", encoding="utf-8") as handle:
+        json.dump(state, handle, ensure_ascii=False, indent=2, default=str)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temp_path, state_p)
+
+
+def _append_journal_record(journal_p: str, record: dict) -> None:
+    with open(journal_p, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _journal_event_ids(journal_p: str) -> set:
+    ids = set()
+    if not os.path.exists(journal_p):
+        return ids
+    with open(journal_p, encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            for trade in record.get("closed", []):
+                ids.add(trade.get("event_id") or trade_event_id(trade))
+    return ids
+
+
 def _load_all_trades(journal_p: str) -> list:
-    out = []
+    out, seen = [], set()
     if not os.path.exists(journal_p):
         return out
-    for line in open(journal_p, encoding="utf-8"):
-        rec = json.loads(line)
-        for t in rec.get("closed", []):
-            out.append(t)
+    with open(journal_p, encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            for trade in record.get("closed", []):
+                event_id = trade.get("event_id") or trade_event_id(trade)
+                if event_id in seen:
+                    continue
+                seen.add(event_id)
+                out.append(trade)
     return out
 
 
