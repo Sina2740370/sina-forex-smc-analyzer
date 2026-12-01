@@ -257,6 +257,8 @@ def _recover_pending_journal(state_p: str, journal_p: str, state: dict) -> None:
                 "recovered_pending_events": True,
             })
         state["pending_journal_events"] = []
+        if state.get("accounting"):
+            state["accounting"]["applied_event_ids"] = []
         _write_state_atomic(state_p, state)
 
 
