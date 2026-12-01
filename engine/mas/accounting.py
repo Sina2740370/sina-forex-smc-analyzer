@@ -155,3 +155,13 @@ def loss_percentages(state: dict) -> tuple[float, float]:
     day_loss = max(Decimal("0"), -day_pnl) / day_start * Decimal("100")
     week_loss = max(Decimal("0"), -week_pnl) / week_start * Decimal("100")
     return float(day_loss), float(week_loss)
+
+
+def accounting_snapshot(state: dict) -> dict:
+    """Compact audit snapshot; excludes transient idempotency keys."""
+    fields = (
+        "version", "day_key", "week_key", "day_start_equity",
+        "week_start_equity", "day_realized_pnl_usd", "week_realized_pnl_usd",
+        "last_snapshot_ts", "last_event_ts",
+    )
+    return {key: state.get(key) for key in fields}
