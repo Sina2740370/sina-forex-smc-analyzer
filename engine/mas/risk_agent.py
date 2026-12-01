@@ -74,9 +74,39 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
         return ok
 
     import math
-    inputs_valid = all(math.isfinite(float(v)) for v in (entry, sl, tp2, price, acct.equity, size_factor))
-    inputs_valid = (inputs_valid and entry > 0 and sl > 0 and tp2 > 0
-                    and price > 0 and acct.equity > 0 and 0.1 <= size_factor <= 1.0)
+
+    account_numbers = (
+        acct.equity, acct.open_risk_pct, acct.daily_loss_pct,
+        acct.weekly_loss_pct, acct.imminent_news_minutes,
+    )
+    try:
+        numeric_inputs = tuple(float(v) for v in (entry, sl, tp2, price, size_factor, *account_numbers))
+        finite_inputs = all(math.isfinite(v) for v in numeric_inputs)
+    except (TypeError, ValueError, OverflowError):
+        finite_inputs = False
+
+    counters_valid = (
+        isinstance(acct.open_trades, int) and not isinstance(acct.open_trades, bool)
+        and acct.open_trades >= 0
+        and isinstance(acct.consecutive_losses, int)
+        and not isinstance(acct.consecutive_losses, bool)
+        and acct.consecutive_losses >= 0
+    )
+    per_symbol_valid = (
+        isinstance(acct.per_symbol_open, dict)
+        and all(isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                for v in acct.per_symbol_open.values())
+    )
+    account_valid = (
+        finite_inputs and counters_valid and per_symbol_valid
+        and acct.equity > 0 and acct.open_risk_pct >= 0
+        and acct.daily_loss_pct >= 0 and acct.weekly_loss_pct >= 0
+    )
+    inputs_valid = (
+        finite_inputs and account_valid
+        and entry > 0 and sl > 0 and tp2 > 0 and price > 0
+        and acct.equity > 0 and 0.1 <= size_factor <= 1.0
+    )
     direction_valid = direction in ("BUY", "SELL")
     risk_dist = abs(entry - sl) if inputs_valid else 0.0
     stop_valid = direction_valid and ((sl < entry) if direction == "BUY" else (sl > entry))
@@ -95,6 +125,8 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
     else:
         sizing_error = "ورودی، نماد، جهت، SL، TP یا ضریب حجم نامعتبر است (0.1 تا 1.0)"
 
+    g("R-ACCOUNT", account_valid,
+      "وضعیت حساب دارای مقدار نامعتبر، غیرمتناهی یا شمارنده منفی است")
     g("R-RR", rr >= RISK_RULES["min_rr"] - 1e-9, f"RR={rr:.2f} < {RISK_RULES['min_rr']}")
     g("R-OPEN", acct.open_trades < RISK_RULES["max_open_trades"],
       f"معاملات باز {acct.open_trades} ≥ {RISK_RULES['max_open_trades']}")
