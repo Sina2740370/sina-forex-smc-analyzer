@@ -36,13 +36,28 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     journal_p = os.path.join(out_dir, "journal.jsonl")
     state = {"equity": equity or RISK_RULES["equity_default"], "consecutive_losses": 0,
              "daily_loss_pct": 0.0, "weekly_loss_pct": 0.0,
-             "open_positions": [], "runs": 0, "pending_journal_events": []}
+             "open_positions": [], "runs": 0, "pending_journal_events": [], "pending_journal_record": None}
     if os.path.exists(state_p):
         state.update(json.load(open(state_p)))
 
     # Recover a journal append interrupted after the atomic state commit.
-    pending = state.get("pending_journal_events", [])
-    if pending:
+    pending_record = state.get("pending_journal_record")
+    if pending_record:
+        known_cycles = _journal_cycle_ids(journal_p)
+        if pending_record.get("cycle") not in known_cycles:
+            known_ids = _journal_event_ids(journal_p)
+            pending_record["closed"] = [
+                trade for trade in pending_record.get("closed", [])
+                if trade.get("event_id") not in known_ids
+            ]
+            pending_record["recovered_pending_record"] = True
+            _append_journal_record(journal_p, pending_record)
+        state["pending_journal_record"] = None
+        state["pending_journal_events"] = []
+        _write_state_atomic(state_p, state)
+    elif state.get("pending_journal_events"):
+        # Compatibility recovery for an intermediate ledger build.
+        pending = state["pending_journal_events"]
         known_ids = _journal_event_ids(journal_p)
         missing = [trade for trade in pending if trade.get("event_id") not in known_ids]
         if missing:
@@ -193,11 +208,9 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     state["runs"] = state.get("runs", 0) + 1
     state["last_run_ts"] = analysis_point if t_now else None
     state.pop("open_positions_hist", None)
-    # Commit account state + pending journal events atomically first. The pending
-    # list makes a crash between state persistence and journal append recoverable.
-    state["pending_journal_events"] = closed
-    _write_state_atomic(state_p, state)
-    _append_journal_record(journal_p, {
+    # Persist a complete pending journal record before appending it. On restart,
+    # cycle IDs and trade event IDs make recovery idempotent.
+    record = {
         "cycle": state["runs"], "ts": pd.Timestamp.now(tz="UTC").isoformat(),
         "analysis_point": state["last_run_ts"],
         "equity": round(state["equity"], 2),
@@ -208,7 +221,12 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         "open_count": len(still_open) + len(new_signals),
         "summary": {s: {k: r.get(k) for k in ("signal", "wait_reason")}
                     for s, r in results.items()},
-    })
+    }
+    state["pending_journal_record"] = record
+    state["pending_journal_events"] = closed
+    _write_state_atomic(state_p, state)
+    _append_journal_record(journal_p, record)
+    state["pending_journal_record"] = None
     state["pending_journal_events"] = []
     _write_state_atomic(state_p, state)
 
@@ -248,6 +266,21 @@ def _journal_event_ids(journal_p: str) -> set:
             for trade in record.get("closed", []):
                 ids.add(trade.get("event_id") or trade_event_id(trade))
     return ids
+
+
+def _journal_cycle_ids(journal_p: str) -> set:
+    cycles = set()
+    if not os.path.exists(journal_p):
+        return cycles
+    with open(journal_p, encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if record.get("cycle") is not None:
+                cycles.add(record["cycle"])
+    return cycles
 
 
 def _load_all_trades(journal_p: str) -> list:
