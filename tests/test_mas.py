@@ -207,6 +207,7 @@ def test_decimal_sizing_returned_risk_never_exceeds_budget_near_step_boundary():
     [
         AccountState(imminent_news_minutes=float("nan")),
         AccountState(open_risk_pct=float("nan")),
+        AccountState(open_risk_pct=None),
         AccountState(daily_loss_pct=float("inf")),
         AccountState(weekly_loss_pct=-0.1),
         AccountState(open_trades=-1),
