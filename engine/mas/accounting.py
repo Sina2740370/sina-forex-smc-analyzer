@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+import hashlib
+import json
 
 
 def _decimal(value, name: str) -> Decimal:
@@ -37,6 +39,18 @@ def _keys(value):
     return dt.date().isoformat(), f"{iso.year}-W{iso.week:02d}", dt
 
 
+
+def trade_event_id(trade: dict) -> str:
+    """Stable idempotency key for one realized trade event."""
+    fields = {
+        key: trade.get(key)
+        for key in ("symbol", "direction", "entry_time", "exit_time",
+                    "entry", "exit", "lots", "pnl_usd")
+    }
+    canonical = json.dumps(fields, sort_keys=True, separators=(",", ":"), default=str)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def new_accounting_state(equity: float, at, legacy_daily_loss_pct: float = 0.0) -> dict:
     """Initialize a UTC period ledger; legacy losses are carried conservatively once."""
     equity_d = _decimal(equity, "equity")
@@ -55,6 +69,7 @@ def new_accounting_state(equity: float, at, legacy_daily_loss_pct: float = 0.0) 
         "week_realized_pnl_usd": float(carried_loss),
         "last_snapshot_ts": dt.isoformat(),
         "last_event_ts": None,
+        "applied_event_ids": [],
     }
 
 
@@ -80,7 +95,9 @@ def roll_accounting(state: dict, equity: float, at) -> dict:
     return state
 
 
-def apply_realized_pnl(state: dict, equity: float, pnl_usd: float, event_at) -> float:
+def apply_realized_pnl(
+    state: dict, equity: float, pnl_usd: float, event_at, event_id: str | None = None
+) -> float:
     """Apply one closed-trade event exactly once, preserving current-period baselines.
 
     Events must be supplied in nondecreasing event-time order. A delayed event from a
@@ -89,6 +106,9 @@ def apply_realized_pnl(state: dict, equity: float, pnl_usd: float, event_at) -> 
     equity_d = _decimal(equity, "equity")
     pnl_d = _decimal(pnl_usd, "pnl_usd")
     event_day, event_week, event_dt = _keys(event_at)
+    applied = state.setdefault("applied_event_ids", [])
+    if event_id is not None and event_id in applied:
+        return float(equity_d)
     if equity_d <= 0 or equity_d + pnl_d <= 0:
         raise ValueError("realized event would leave non-positive equity")
 
@@ -119,6 +139,8 @@ def apply_realized_pnl(state: dict, equity: float, pnl_usd: float, event_at) -> 
         )
 
     state["last_event_ts"] = event_dt.isoformat()
+    if event_id is not None:
+        applied.append(event_id)
     return float(equity_d + pnl_d)
 
 
