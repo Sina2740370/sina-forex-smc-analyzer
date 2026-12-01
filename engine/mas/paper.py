@@ -40,38 +40,7 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     if os.path.exists(state_p):
         state.update(json.load(open(state_p)))
 
-    # Recover a journal append interrupted after the atomic state commit.
-    pending_record = state.get("pending_journal_record")
-    if pending_record:
-        known_cycles = _journal_cycle_ids(journal_p)
-        if pending_record.get("cycle") not in known_cycles:
-            known_ids = _journal_event_ids(journal_p)
-            pending_record["closed"] = [
-                trade for trade in pending_record.get("closed", [])
-                if trade.get("event_id") not in known_ids
-            ]
-            pending_record["recovered_pending_record"] = True
-            _append_journal_record(journal_p, pending_record)
-        state["pending_journal_record"] = None
-        state["pending_journal_events"] = []
-        _write_state_atomic(state_p, state)
-    elif state.get("pending_journal_events"):
-        # Compatibility recovery for an intermediate ledger build.
-        pending = state["pending_journal_events"]
-        known_ids = _journal_event_ids(journal_p)
-        missing = [trade for trade in pending if trade.get("event_id") not in known_ids]
-        if missing:
-            _append_journal_record(journal_p, {
-                "cycle": state.get("runs", 0),
-                "ts": pd.Timestamp.now(tz="UTC").isoformat(),
-                "analysis_point": state.get("last_run_ts"),
-                "equity": round(state["equity"], 2),
-                "closed": missing, "opened": [],
-                "open_count": len(state.get("open_positions", [])),
-                "recovered_pending_events": True,
-            })
-        state["pending_journal_events"] = []
-        _write_state_atomic(state_p, state)
+    _recover_pending_journal(state_p, journal_p, state)
 
     spec_of = {s: get_spec(s) for s in symbols}
     dfs, t_now = {}, {}
@@ -251,6 +220,41 @@ def _append_journal_record(journal_p: str, record: dict) -> None:
         handle.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
         handle.flush()
         os.fsync(handle.fileno())
+
+
+def _recover_pending_journal(state_p: str, journal_p: str, state: dict) -> None:
+    """Flush a state-committed pending journal cycle exactly once after a crash."""
+    pending_record = state.get("pending_journal_record")
+    if pending_record:
+        known_cycles = _journal_cycle_ids(journal_p)
+        if pending_record.get("cycle") not in known_cycles:
+            known_ids = _journal_event_ids(journal_p)
+            pending_record["closed"] = [
+                trade for trade in pending_record.get("closed", [])
+                if trade.get("event_id") not in known_ids
+            ]
+            pending_record["recovered_pending_record"] = True
+            _append_journal_record(journal_p, pending_record)
+        state["pending_journal_record"] = None
+        state["pending_journal_events"] = []
+        _write_state_atomic(state_p, state)
+    elif state.get("pending_journal_events"):
+        # Compatibility recovery for an intermediate ledger build.
+        pending = state["pending_journal_events"]
+        known_ids = _journal_event_ids(journal_p)
+        missing = [trade for trade in pending if trade.get("event_id") not in known_ids]
+        if missing:
+            _append_journal_record(journal_p, {
+                "cycle": state.get("runs", 0),
+                "ts": pd.Timestamp.now(tz="UTC").isoformat(),
+                "analysis_point": state.get("last_run_ts"),
+                "equity": round(state["equity"], 2),
+                "closed": missing, "opened": [],
+                "open_count": len(state.get("open_positions", [])),
+                "recovered_pending_events": True,
+            })
+        state["pending_journal_events"] = []
+        _write_state_atomic(state_p, state)
 
 
 def _journal_event_ids(journal_p: str) -> set:
