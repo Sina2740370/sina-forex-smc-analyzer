@@ -14,7 +14,7 @@ def _bars(last_open: str, count: int = 200):
 
 def _fresh_timeframe_open(timeframe: str) -> str:
     return {
-        "1wk": "2026-11-13T00:00:00Z",
+        "1wk": "2026-11-09T00:00:00Z",
         "1d": "2026-11-15T00:00:00Z",
         "4h": "2026-11-16T08:00:00Z",
         "1h": "2026-11-16T11:00:00Z",
