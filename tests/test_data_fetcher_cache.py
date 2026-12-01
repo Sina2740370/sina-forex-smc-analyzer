@@ -65,10 +65,13 @@ def test_cache_timestamp_in_future_is_invalid(monkeypatch):
 
 
 def _topdown_records(overrides=None):
-    from datetime import datetime, timezone
-
-    base = "2026-11-16T10:00:00+00:00"
-    records = {tf: [{"time": base}] for tf in ("1wk", "1d", "4h", "1h", "15m")}
+    records = {
+        "1wk": [{"time": "2026-11-13T00:00:00+00:00"}],
+        "1d": [{"time": "2026-11-14T00:00:00+00:00"}],
+        "4h": [{"time": "2026-11-16T00:00:00+00:00"}],
+        "1h": [{"time": "2026-11-16T08:00:00+00:00"}],
+        "15m": [{"time": "2026-11-16T09:45:00+00:00"}],
+    }
     records.update(overrides or {})
     return records
 
@@ -88,7 +91,7 @@ def test_fetch_topdown_rejects_future_timestamp_on_any_timeframe(monkeypatch):
 
 
 def test_fetch_topdown_rejects_unclosed_m15_candle(monkeypatch):
-    records = _topdown_records()
+    records = _topdown_records({"15m": [{"time": "2026-11-16T10:00:00+00:00"}]})
     monkeypatch.setattr(data_fetcher, "MIN_CANDLES", 1)
     monkeypatch.setattr(data_fetcher, "fetch_ohlcv", lambda symbol, tf: records[tf])
 
