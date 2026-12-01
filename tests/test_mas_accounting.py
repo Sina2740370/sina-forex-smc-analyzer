@@ -48,13 +48,14 @@ def test_iso_week_roll_resets_week_and_day():
 
 
 def test_delayed_prior_day_event_adjusts_current_day_opening_equity():
-    state = new_accounting_state(9_900, "2026-12-02T00:00:00+00:00")
-    equity = apply_realized_pnl(state, 9_900, -100, "2026-12-01T23:00:00+00:00")
+    state = new_accounting_state(10_000, "2026-12-01T10:00:00+00:00")
+    roll_accounting(state, 10_000, "2026-12-02T00:00:00+00:00")
+    equity = apply_realized_pnl(state, 10_000, -100, "2026-12-01T23:00:00+00:00")
     day, week = loss_percentages(state)
-    assert equity == pytest.approx(9_800)
+    assert equity == pytest.approx(9_900)
     assert day == 0
-    assert week == pytest.approx(2.0)
-    assert state["day_start_equity"] == pytest.approx(9_800)
+    assert week == pytest.approx(1.0)
+    assert state["day_start_equity"] == pytest.approx(9_900)
 
 
 def test_legacy_daily_loss_is_carried_conservatively_once():
@@ -79,3 +80,21 @@ def test_rejects_naive_timestamp_and_non_positive_resulting_equity():
     state = new_accounting_state(100, "2026-12-01T10:00:00+00:00")
     with pytest.raises(ValueError, match="non-positive equity"):
         apply_realized_pnl(state, 100, -100, "2026-12-01T11:00:00+00:00")
+
+
+def test_realized_event_id_is_idempotent():
+    from engine.mas.accounting import trade_event_id
+
+    trade = {
+        "symbol": "EURUSD", "direction": "BUY",
+        "entry_time": "2026-12-01T10:00:00+00:00",
+        "exit_time": "2026-12-01T11:00:00+00:00",
+        "entry": 1.1, "exit": 1.099, "lots": 1.0, "pnl_usd": -100.0,
+    }
+    event_id = trade_event_id(trade)
+    state = new_accounting_state(10_000, "2026-12-01T10:00:00+00:00")
+    equity = apply_realized_pnl(state, 10_000, -100, trade["exit_time"], event_id=event_id)
+    replayed = apply_realized_pnl(state, equity, -100, trade["exit_time"], event_id=event_id)
+    assert equity == pytest.approx(9_900)
+    assert replayed == pytest.approx(9_900)
+    assert loss_percentages(state)[0] == pytest.approx(1.0)
