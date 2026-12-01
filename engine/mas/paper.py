@@ -19,7 +19,7 @@ from dataclasses import asdict
 import pandas as pd
 
 from .aggregator import analyze_mas
-from .accounting import (apply_realized_pnl, loss_percentages, new_accounting_state, roll_accounting, trade_event_id)
+from .accounting import (accounting_snapshot, apply_realized_pnl, loss_percentages, new_accounting_state, roll_accounting, trade_event_id)
 from .backtest import _advance_position
 from .contracts import BUY
 from .portfolio import _csv_path
@@ -185,7 +185,7 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         "equity": round(state["equity"], 2),
         "daily_loss_pct": state["daily_loss_pct"],
         "weekly_loss_pct": state["weekly_loss_pct"],
-        "accounting": accounting,
+        "accounting": accounting_snapshot(accounting),
         "closed": closed, "opened": new_signals,
         "open_count": len(still_open) + len(new_signals),
         "summary": {s: {k: r.get(k) for k in ("signal", "wait_reason")}
@@ -197,6 +197,7 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     _append_journal_record(journal_p, record)
     state["pending_journal_record"] = None
     state["pending_journal_events"] = []
+    accounting["applied_event_ids"] = []
     _write_state_atomic(state_p, state)
 
     trades = _load_all_trades(journal_p)
@@ -237,6 +238,8 @@ def _recover_pending_journal(state_p: str, journal_p: str, state: dict) -> None:
             _append_journal_record(journal_p, pending_record)
         state["pending_journal_record"] = None
         state["pending_journal_events"] = []
+        if state.get("accounting"):
+            state["accounting"]["applied_event_ids"] = []
         _write_state_atomic(state_p, state)
     elif state.get("pending_journal_events"):
         # Compatibility recovery for an intermediate ledger build.
