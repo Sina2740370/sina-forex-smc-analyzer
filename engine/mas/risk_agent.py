@@ -145,9 +145,16 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
     lots, risk_amount = 0.0, 0.0
     pips = risk_dist / SYM_SPEC[symbol]["pip"] if symbol in SYM_SPEC else 0.0
     sizing_error = ""
+    # Two consecutive losses force a half-size ceiling; three losses are a
+    # hard stop and cannot be bypassed by passing a smaller size_factor.
+    effective_size_factor = (
+        min(size_factor_n, 0.5)
+        if safe_consecutive_losses >= RISK_RULES["consecutive_losses_half"]
+        else size_factor_n
+    )
     if inputs_valid and direction_valid and stop_valid and target_valid and symbol in SYM_SPEC:
         try:
-            requested_risk = risk_usd_full * max(0.1, size_factor_n)
+            requested_risk = risk_usd_full * max(0.1, effective_size_factor)
             lots, risk_amount = size_lots_for_risk(symbol, entry_n, sl_n, requested_risk)
         except (KeyError, ValueError, ArithmeticError) as exc:
             sizing_error = str(exc)
@@ -167,7 +174,7 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
       f"ضرر هفتگی {safe_weekly_loss_pct:.1f}% ≥ سقف")
     g("R-SYM", safe_per_symbol_open.get(symbol, 0) < RISK_RULES["max_per_symbol"],
       "یک معامله باز در همین جفت‌ارز وجود دارد")
-    g("R-ADDTOLOSS", safe_consecutive_losses < RISK_RULES["consecutive_losses_stop"] or size_factor_n < 1.0,
+    g("R-ADDTOLOSS", safe_consecutive_losses < RISK_RULES["consecutive_losses_stop"],
       "سه ضرر متوالی → توقف تا بازبینی")
     g("R-DIR", direction_valid and stop_valid and target_valid,
       "جهت معامله یا سمت SL/TP با BUY/SELL سازگار نیست")
