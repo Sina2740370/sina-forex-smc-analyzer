@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from .aggregator import analyze_mas
+from .accounting import apply_realized_pnl, loss_percentages, new_accounting_state, roll_accounting
 from .contracts import BUY
 from .risk_agent import AccountState, RISK_RULES
 from .symbols import get_spec, pip_value_usd, size_lots_for_risk
@@ -120,6 +121,7 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
     res = BTResult(symbol=symbol)
     equity = res.equity_start
     acct = AccountState(equity=equity, consecutive_losses=0)
+    accounting = new_accounting_state(equity, t0)
     times = pd.date_range(t0, t1, freq=step, tz="UTC")
     res.n_points = len(times)
 
@@ -149,12 +151,17 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                                           pos["regime"], pos["session"],
                                           pos.get("final_score", 50.0),
                                           pos.get("confidence", 0.0)))
-                equity += pnl
+                equity = apply_realized_pnl(accounting, equity, pnl, exit_time)
                 acct.equity = equity
-                acct.consecutive_losses = acct.consecutive_losses + 1 if was_loss else 0
+                acct.consecutive_losses = acct.consecutive_losses + 1 if pnl < 0 else 0
                 pos = None
             else:
                 continue     # معامله باز است؛ قانون R-SYM ورود جدید را بسته نگه می‌دارد
+
+        # Daily/weekly risk limits use net realized PnL, with UTC/ISO-week resets.
+        roll_accounting(accounting, equity, now)
+        acct.daily_loss_pct, acct.weekly_loss_pct = loss_percentages(accounting)
+        acct.equity = equity
 
         # ۲) تحلیل در نقطه تصمیم (فقط داده ≤ now — داخل analyze_mas)
         sig = analyze_mas(df, symbol, now, spread_price=sp, acct=acct, feeds=feeds,
@@ -206,7 +213,7 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                                       pos["regime"], pos["session"],
                                       pos.get("final_score", 50.0),
                                       pos.get("confidence", 0.0)))
-            equity += pnl
+            equity = apply_realized_pnl(accounting, equity, pnl, exit_time)
 
     res.equity_end = equity
     return res
