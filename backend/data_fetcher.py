@@ -39,7 +39,7 @@ def _is_cache_valid(key: str, ttl_minutes: float) -> bool:
     if key not in _cache:
         return False
     elapsed = (time.time() - _cache[key]["ts"]) / 60
-    return elapsed < ttl_minutes
+    return 0 <= elapsed < ttl_minutes
 
 
 def _get_cached(key: str) -> Optional[list]:
@@ -188,9 +188,11 @@ def fetch_ohlcv(symbol: str, timeframe: str = "15m",
 
     except Exception as e:
         logger.error(f"❌ خطا fetch {symbol} {timeframe}: {e}")
-        old = _get_cached(key)
-        if old:
-            return old[-limit:]
+        # Only a cache entry within this timeframe's TTL may be used as fallback.
+        if use_cache and _is_cache_valid(key, ttl):
+            old = _get_cached(key)
+            if old:
+                return old[-limit:]
         return []
 
 
@@ -232,23 +234,50 @@ def fetch_topdown(symbol: str, now=None) -> dict:
 
         result[tf] = data
 
-    # در مسیر CLI همین سقف ۴۵ دقیقه برای کندل M15 استفاده می‌شود.
-    # کش قدیمی در صورت خطای منبع نباید به سیگنال زنده تبدیل شود.
-    try:
-        last_open = pd.Timestamp(result["15m"][-1]["time"])
-        if pd.isna(last_open):
-            raise ValueError("آخرین زمان کندل 15m تهی است")
-        if last_open.tzinfo is None:
-            last_open = last_open.tz_localize("UTC")
-        else:
-            last_open = last_open.tz_convert("UTC")
-        last_close = last_open + pd.Timedelta(minutes=15)
-        age_minutes = (snapshot - last_close).total_seconds() / 60.0
-    except (KeyError, TypeError, ValueError, OverflowError) as exc:
-        return {"error": f"زمان آخرین کندل 15m نامعتبر است: {exc}"}
+    # Validate timestamp integrity, closed-bar status, and age on every timeframe.
+    # Weekly providers differ in their Friday-close labeling, so weekly freshness
+    # is bounded from the bar-open timestamp rather than inferred close time.
+    bar_minutes = {"15m": 15, "1h": 60, "4h": 240, "1d": 1440}
+    max_age_minutes = {
+        "15m": 45,
+        "1h": 180,
+        "4h": 720,
+        "1d": 4320,
+        "1wk": 14400,
+    }
 
-    if age_minutes > 45:
-        return {"error": f"داده 15m کهنه است ({age_minutes:.0f} دقیقه از بسته‌شدن آخرین کندل گذشته)"}
+    for tf in timeframes:
+        try:
+            last_open = pd.Timestamp(result[tf][-1]["time"])
+            if pd.isna(last_open):
+                raise ValueError("آخرین زمان کندل تهی است")
+            if last_open.tzinfo is None:
+                last_open = last_open.tz_localize("UTC")
+            else:
+                last_open = last_open.tz_convert("UTC")
+        except (KeyError, TypeError, ValueError, OverflowError, IndexError) as exc:
+            return {"error": f"زمان آخرین کندل {tf} نامعتبر است: {exc}"}
+
+        if last_open > snapshot:
+            return {"error": f"timestamp کندل {tf} در آینده است"}
+
+        if tf == "1wk":
+            age_minutes = (snapshot - last_open).total_seconds() / 60.0
+            # A weekly candle is accepted only after a conservative full-week
+            # completion window; prefer delayed confirmed data to a forming bar.
+            if age_minutes < 8640:
+                return {"error": "آخرین کندل 1wk هنوز بسته نشده است"}
+            if age_minutes > max_age_minutes[tf]:
+                return {"error": f"داده 1wk کهنه است ({age_minutes:.0f} دقیقه از شروع آخرین کندل گذشته)"}
+            continue
+
+        last_close = last_open + pd.Timedelta(minutes=bar_minutes[tf])
+        if last_close > snapshot:
+            return {"error": f"آخرین کندل {tf} هنوز بسته نشده است"}
+
+        age_minutes = (snapshot - last_close).total_seconds() / 60.0
+        if age_minutes > max_age_minutes[tf]:
+            return {"error": f"داده {tf} کهنه است ({age_minutes:.0f} دقیقه از بسته‌شدن آخرین کندل گذشته)"}
 
     return result
 
