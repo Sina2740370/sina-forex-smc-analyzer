@@ -108,10 +108,12 @@ def test_risk_authority_accepts_exact_exposure_budget_boundaries(account_kwargs,
     assert gate.passed
 
 
-def _authorized_open_event(account_id="paper-account", equity_at_entry="10000.0"):
+def _authorized_open_event(
+    account_id="paper-account", equity_at_entry="10000.0", sizing_equity=10_000
+):
     verdict = evaluate_risk(
         "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
-        acct=AccountState(equity=10_000),
+        acct=AccountState(equity=float(sizing_equity)),
     )
     assert verdict.approved and verdict.sizing_result is not None
     risk_pct = verdict.risk_amount / float(equity_at_entry) * 100.0
@@ -165,3 +167,54 @@ def test_ledger_open_rejects_stale_equity_snapshot_inside_transaction(tmp_path):
             ),
         )
     assert ledger.read_events("paper-account") == []
+
+
+def test_ledger_open_rechecks_daily_loss_gate_from_committed_events(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "risk-authority-daily-loss.db")
+    baseline = _authorized_open_event()
+    ledger.append_event(baseline)
+    ledger.append_event({
+        "account_id": "paper-account",
+        "event_type": "DailyRiskReset",
+        "idempotency_key": "daily-reset-2026-12-02",
+        "occurred_at": "2026-12-02T09:00:00+00:00",
+        "payload": {"daily_risk_date": "2026-12-02"},
+    })
+    ledger.append_event({
+        "account_id": "paper-account",
+        "event_type": "WeeklyRiskReset",
+        "idempotency_key": "weekly-reset-2026-11-30",
+        "occurred_at": "2026-12-02T09:00:00+00:00",
+        "payload": {"weekly_risk_week": "2026-11-30"},
+    })
+    ledger.append_event({
+        "account_id": "paper-account",
+        "trade_id": "atomic-risk-trade",
+        "event_type": "PositionClosed",
+        "idempotency_key": "atomic-risk-trade-close",
+        "occurred_at": "2026-12-02T11:00:00+00:00",
+        "payload": {
+            "lots_closed": baseline["payload"]["lots"],
+            "pnl_gross": "-200.0",
+            "commission": "0", "slippage": "0", "swap": "0",
+            "consecutive_loss_stop": 3,
+        },
+    })
+    projection = ledger.replay_account("paper-account", "10000.0")
+    assert projection["daily_loss_pct"] == "2"
+
+    candidate = _authorized_open_event(
+        equity_at_entry=projection["equity"],
+        sizing_equity=float(projection["equity"]),
+    )
+    candidate["trade_id"] = "next-trade"
+    candidate["idempotency_key"] = "next-trade-open"
+    with pytest.raises(LedgerError, match="atomic Risk Agent rejected PositionOpened: R-DAY"):
+        ledger.append_event(
+            candidate,
+            max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
+            open_event_validator=lambda prior, opening: validate_ledger_open_event(
+                ledger, "10000.0", prior, opening
+            ),
+        )
+    assert all(event.trade_id != "next-trade" for event in ledger.read_events("paper-account"))
