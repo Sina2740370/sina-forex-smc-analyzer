@@ -22,7 +22,8 @@ and risk-agent callers retain their public interface while sharing one profile s
 | XAUUSD | 10 oz | USD | 0.1 | 1 USD | 0.01 | 0.1 USD |
 
 These are explicit offline simulation profiles, not verified specifications for any
-broker, venue, or account. In particular, gold contract sizes vary materially between
+broker, venue, or account. The profile table is configuration evidence, not a claim
+that the application can infer a user's broker contract from a symbol name. In particular, gold contract sizes vary materially between
 providers; the 10 oz XAUUSD profile preserves the repository's prior modeled pip value
 and must not be interpreted as universal.
 
