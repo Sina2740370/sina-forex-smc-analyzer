@@ -1,10 +1,10 @@
 """Acceptance tests for the immutable Risk Agent sizing authority."""
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, asdict
 from decimal import Decimal
 
 import pytest
 
-from engine.mas.risk_agent import AccountState, RISK_RULES, evaluate_risk
+from engine.mas.risk_agent import (\n    AccountState, RISK_RULES, evaluate_risk, validate_ledger_open_event,\n)\nfrom engine.mas.ledger import SQLiteLedger
 
 
 def test_risk_agent_returns_immutable_auditable_sizing_result():
@@ -103,3 +103,62 @@ def test_risk_authority_accepts_exact_exposure_budget_boundaries(account_kwargs,
     assert verdict.sizing_result is not None
     gate = next(g for g in verdict.gates if g.gate == passed_gate)
     assert gate.passed
+
+
+def _authorized_open_event(account_id="paper-account", equity_at_entry="10000.0"):
+    verdict = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(equity=10_000),
+    )
+    assert verdict.approved and verdict.sizing_result is not None
+    risk_pct = verdict.risk_amount / float(equity_at_entry) * 100.0
+    return {
+        "account_id": account_id,
+        "trade_id": "atomic-risk-trade",
+        "event_type": "PositionOpened",
+        "schema_version": 2,
+        "idempotency_key": "atomic-risk-trade-open",
+        "occurred_at": "2026-12-02T10:00:00+00:00",
+        "payload": {
+            "symbol": "EURUSD",
+            "direction": "BUY",
+            "lots": str(verdict.lots),
+            "entry_price": "1.1",
+            "sl": "1.099",
+            "tp2": "1.102",
+            "risk_usd": str(verdict.risk_amount),
+            "risk_pct": str(risk_pct),
+            "equity_at_entry": str(equity_at_entry),
+            "sizing_result": asdict(verdict.sizing_result),
+            "risk_context": {"imminent_news_minutes": -1.0, "size_factor": 1.0},
+        },
+    }
+
+
+def test_ledger_open_is_reauthorized_against_transaction_snapshot(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "risk-authority-transaction.db")
+    event = _authorized_open_event()
+    ledger.append_event(
+        event,
+        max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
+        open_event_validator=lambda prior, opening: validate_ledger_open_event(
+            ledger, "10000.0", prior, opening
+        ),
+    )
+    projection = ledger.replay_account("paper-account", "10000.0")
+    assert len(projection["open_positions"]) == 1
+    assert projection["open_positions"]["atomic-risk-trade"]["risk_pct"] == "0.5"
+
+
+def test_ledger_open_rejects_stale_equity_snapshot_inside_transaction(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "risk-authority-stale-equity.db")
+    event = _authorized_open_event(equity_at_entry="9999.0")
+    with pytest.raises(Exception, match="equity_at_entry is stale"):
+        ledger.append_event(
+            event,
+            max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
+            open_event_validator=lambda prior, opening: validate_ledger_open_event(
+                ledger, "10000.0", prior, opening
+            ),
+        )
+    assert ledger.read_events("paper-account") == []
