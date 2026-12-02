@@ -26,7 +26,7 @@ from .backtest import _advance_position
 from .contracts import BUY
 from .ledger import SQLiteLedger
 from .portfolio import _csv_path
-from .risk_agent import AccountState, RISK_RULES, evaluate_risk
+from .risk_agent import AccountState, RISK_RULES, evaluate_risk, validate_ledger_open_event
 from .symbols import get_spec, realized_pnl_usd
 
 
@@ -457,6 +457,10 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
                 "regime": opened["regime"],
                 "session": opened["session"],
                 "sizing_result": opened["sizing_result"],
+                "risk_context": {
+                    "imminent_news_minutes": float(acct.imminent_news_minutes),
+                    "size_factor": 1.0,
+                },
             },
         })
     cycle_events.append({
@@ -471,6 +475,9 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
         max_open_trades=RISK_RULES["max_open_trades"],
         max_per_symbol=RISK_RULES["max_per_symbol"],
+        open_event_validator=lambda prior, opening: validate_ledger_open_event(
+            ledger, initial_balance, prior, opening
+        ),
     )
     projection = ledger.replay_account(account_id, initial_balance)
     state = _projection_to_paper_state(projection)
