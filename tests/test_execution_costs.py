@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 import pandas as pd
 import pytest
 
@@ -57,7 +59,7 @@ def test_round_turn_costs_include_explicit_rollovers_and_signed_swap():
         "2026-01-02T21:59:00Z", "2026-01-02T22:01:00Z",
     )
     assert costs["commission"] == "3.50"
-    assert costs["slippage"] == "2.00"
+    assert Decimal(costs["slippage"]) == Decimal("2.0")
     assert costs["swap"] == "-0.625"
     assert costs["rollover_count"] == 1
     assert costs["execution_cost_status"] == "CONFIGURED_UNCERTIFIED_PROVIDER"
@@ -87,3 +89,7 @@ def test_rollover_schedule_requires_timezone_and_unique_instants():
         model(rollover_timestamps_utc=["2026-01-01T22:00:00"])
     with pytest.raises(ExecutionCostError, match="unique"):
         model(rollover_timestamps_utc=["2026-01-01T22:00:00Z", "2026-01-01T22:00:00+00:00"])
+
+def test_model_rejects_non_usd_quote_symbol_before_opening():
+    with pytest.raises(ExecutionCostError, match="USD quote currencies only"):
+        model().validate_symbol("USDJPY")
