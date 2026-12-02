@@ -1,97 +1,45 @@
-# Execution Cost and Price-Basis Contract (Proposal)
+# Execution Cost and Price-Basis Contract
 
-Status: **Design proposal — not implemented, not broker-certified**
+Status: **Implemented versioned calculation core; not provider-certified and disabled by default.**
 
-This document records the minimum evidence and invariants required before Paper or Backtest may claim net-of-cost performance. It intentionally does not choose broker-specific values or infer a Bid/Ask convention from OHLC bars.
+The engine does not infer a broker, spread, commission, slippage, swap schedule, or OHLC price basis. The module engine/mas/execution_costs.py provides an immutable, explicit configuration contract. Paper and Backtest may only use a configured model when all fields below are supplied.
 
-## 1. Current verified limitations
+## Configuration
 
-The current CSV ingestion path normalizes bars to `time/open/high/low/close/volume`. It does not preserve an explicit price-basis field (Bid, Ask, Mid, or Last), nor does the inspected schema carry synchronized bid/ask quotes.
+Pass an execution_cost_model mapping to Paper or Backtest:
 
-Paper and Backtest currently:
-- apply a configured typical spread adjustment to modeled entry price;
-- derive exits from OHLC stop/target logic;
-- write commission, slippage, and swap as zero in close events.
+- version: immutable model identifier.
+- price_basis: BID, ASK, or MID. LAST and unknown bases are rejected.
+- spread_pips: full spread in pips (not half spread).
+- commission_per_lot_per_side_usd: USD per lot per side; round-turn cost is twice this value times lots.
+- slippage_pips_per_side: adverse slippage charged per side in pips. It is recorded as a separate monetary cost and is not also embedded in fill prices.
+- swap_per_lot_per_rollover_usd: signed USD amount per lot per explicitly supplied rollover instant. Negative values are credits.
+- rollover_timestamps_utc: explicit timezone-aware ISO-8601 timestamps. No weekday or triple-swap convention is inferred.
+- account_currency: currently USD only.
 
-The symbol spread table describes typical estimated spreads, not a time-synchronized executable quote. Consequently, current results must not be described as broker-realistic net performance.
+Every zero is an explicit user-provided assumption. Missing values are errors, never silently replaced with zero.
 
-## 2. Required price-basis metadata
+## Price-side rules
 
-Every market-data batch used for execution simulation should declare:
-- `price_basis`: one of `BID`, `ASK`, `MID`, or `LAST`;
-- `source` and `instrument`;
-- `timestamp_timezone` and normalized UTC timestamps;
-- `bar_interval` and whether timestamps label bar open or close;
-- `quote_completeness`: whether synchronized Bid and Ask are available;
-- provenance/version or content hash for reproducibility.
+BUY entry uses Ask and BUY exit uses Bid. SELL entry uses Bid and SELL exit uses Ask. MID bars are shifted by half the full spread; BID/ASK bars are shifted by the full spread only when the required side is opposite. The same side transform is applied to exit OHLC and SL/TP, so spread is not charged twice.
 
-Unknown or mixed price basis must remain explicitly unknown. It must not silently default to Mid or Bid.
+## Current support boundary
 
-## 3. Execution-side rules
+- The calculation core supports quote currencies already denominated in USD (EURUSD, GBPUSD, AUDUSD, XAUUSD under the repository current instrument metadata).
+- Non-USD quote currencies fail closed until an independent, timestamped quote-to-USD conversion source exists. The existing exit-price proxy is not treated as certified.
+- Explicit rollover timestamps are required. No weekend, holiday, or triple-rollover rule is assumed.
+- A configured model is labeled CONFIGURED_UNCERTIFIED_PROVIDER: explicit user inputs do not certify that CSV data really has the declared price basis or that costs match a broker.
+- Default behavior remains the existing gross-only legacy simulation. Such results are not net-of-cost or broker-realistic.
 
-For a conventional OTC FX quote:
-- BUY entry executes on Ask and BUY exit executes on Bid.
-- SELL entry executes on Bid and SELL exit executes on Ask.
+## Accounting
 
-These rules may only be applied when the input quote basis and spread representation are known. A spread adjustment must be applied exactly once. If OHLC is already Ask- or Bid-side, do not add the same spread again to that side.
+The ledger continues to store gross PnL and separately records commission, slippage, and signed swap. Net PnL is gross minus commission minus slippage minus swap. Spread is reflected once in the executable entry and exit prices, not subtracted again as a monetary fee. The complete model version and price-side metadata are copied into each opening/closing event for replay.
 
-Mid-only OHLC plus a scalar spread is insufficient to reconstruct the true intrabar Bid/Ask path. Any approximation must be labeled, versioned, and tested as an approximation; it must not be presented as tick-accurate execution.
+## Validation gates still required
 
-## 4. Cost model contract
-
-A future cost model should be explicit and immutable per simulated fill:
-- commission amount, currency, charging basis (per side / round turn / per lot / notional), and schedule version;
-- slippage amount, unit, side, and fill-model version;
-- swap amount, currency, rollover timestamp, direction, and applicable trading-day multiplier;
-- spread source, observed timestamp, bid, ask, and quote age where available;
-- conversion rate, source, timestamp, and maximum permitted age for non-account-currency costs.
-
-All monetary values should enter the accounting boundary as validated decimal strings or Decimal values. Missing required inputs must produce an explicit unavailable/uncertified result, not a fabricated zero-cost estimate. A zero value is valid only when supported by an explicit configuration or source observation.
-
-## 5. FX conversion requirements
-
-For non-USD quote currencies or non-USD cost currencies, conversion must identify:
-- source pair and direction;
-- rate and timestamp;
-- source and quality/provenance;
-- maximum age and stale-rate policy;
-- conversion path when a direct pair is unavailable.
-
-Using the exit price as a conversion proxy is a documented approximation, not a certified independent FX conversion. Cross-pair conversion and freshness validation remain open requirements.
-
-## 6. Ledger invariants
-
-Each fill/settlement event should preserve enough immutable detail to reproduce:
-- gross PnL;
-- spread impact (if modeled separately);
-- commission;
-- slippage;
-- swap;
-- conversion inputs and outputs;
-- net PnL and account-currency amount;
-- execution-model and instrument-spec versions.
-
-A retry with the same idempotency key but changed cost inputs must conflict. A correction must be represented by a new auditable event, not mutation of a historical event.
-
-## 7. Validation gates before enabling costs
-
-1. Establish and test the actual price basis for every supported data provider and file format.
-2. Define per-instrument pip/tick/contract specifications and account-currency conversion.
-3. Unit-test BUY/SELL entry and exit side selection, spread counted once, gaps, stop/target collisions, and rounding.
-4. Test commission charging schedules, rollover/swap boundaries, slippage units, and stale/missing quotes.
-5. Verify deterministic replay and Paper/Backtest event parity for the same execution inputs.
-6. Publish gross and net metrics separately, with model version and data provenance.
-7. Keep unsupported instruments or missing cost inputs explicitly uncertified.
-
-## 8. Explicit non-goals
-
-This proposal does not:
-- change strategy, signal generation, risk thresholds, or lot sizing;
-- introduce assumed broker fees, spreads, swap rates, or slippage values;
-- connect to a broker or market-data service;
-- enable Live trading;
-- certify the current backtest as executable performance.
-
-## 9. Acceptance status
-
-All sections above are design requirements only. Implementation should proceed test-first, in isolated changes, after the relevant source conventions and instrument specifications are established. Until then, current zero-cost settlement fields are a known limitation, not evidence that execution costs are zero.
+1. Confirm provider/file price basis from source documentation or independently observed synchronized quotes.
+2. Supply instrument-specific lot, tick, pip, contract, and conversion metadata with version hashes.
+3. Validate fills against quote/tick history, including gaps and stop/target collisions.
+4. Validate commission schedule and rollover timestamps against authoritative account terms.
+5. Run deterministic Paper/Backtest parity fixtures using identical data and model snapshots.
+6. Keep results labeled uncertified until all provider and historical validation gates pass.
