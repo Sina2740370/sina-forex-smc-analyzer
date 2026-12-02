@@ -41,20 +41,30 @@ class ContractProfile:
     digits: int
 
     def __post_init__(self) -> None:
-        if len(self.symbol) != 6 or self.symbol[:3] != self.base_currency or self.symbol[3:] != self.quote_currency:
-            raise ValueError("symbol must match three-letter base and quote currencies")
-        positive = (
+        if (
+            len(self.symbol) != 6
+            or not self.base_currency.isalpha()
+            or not self.quote_currency.isalpha()
+            or self.symbol != self.base_currency + self.quote_currency
+            or self.base_currency != self.base_currency.upper()
+            or self.quote_currency != self.quote_currency.upper()
+        ):
+            raise ValueError("symbol must match uppercase three-letter base and quote currencies")
+        decimal_fields = (
             "contract_size", "tick_size", "tick_value_quote_per_lot", "pip_size",
             "pip_value_quote_per_lot", "min_lot", "lot_step", "max_lots",
+            "typical_spread_pips",
         )
+        for field in decimal_fields:
+            object.__setattr__(self, field, _decimal(getattr(self, field), field))
+        positive = decimal_fields[:-1]
         for field in positive:
-            value = _decimal(getattr(self, field), field)
-            if value <= 0:
+            if getattr(self, field) <= 0:
                 raise ValueError(f"{field} must be positive")
         if self.typical_spread_pips < 0:
             raise ValueError("typical_spread_pips cannot be negative")
-        if self.digits < 0:
-            raise ValueError("digits cannot be negative")
+        if not isinstance(self.digits, int) or isinstance(self.digits, bool) or self.digits < 0:
+            raise ValueError("digits must be a non-negative integer")
         if self.min_lot % self.lot_step != 0:
             raise ValueError("min_lot must be an exact multiple of lot_step")
         if self.max_lots < self.min_lot:
