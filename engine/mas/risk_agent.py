@@ -232,3 +232,98 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
         )
     return RiskVerdict(approved, lots if approved else 0.0, risk_amount if approved else 0.0,
                        gates, rej, sizing_result)
+
+
+
+def validate_ledger_open_event(ledger, initial_balance: str, prior_events, opening_event) -> None:
+    """Re-run every Risk Agent gate against the transaction's authoritative Ledger prefix.
+
+    This callback is invoked by SQLiteLedger while BEGIN IMMEDIATE is held. It
+    deliberately fails closed if historical open exposure cannot be reconstructed.
+    """
+    import math
+    from decimal import Decimal, InvalidOperation
+    from .ledger import LedgerError
+
+    payload = opening_event.payload
+    sizing = payload.get("sizing_result")
+    context = payload.get("risk_context")
+    if not isinstance(sizing, dict) and not hasattr(sizing, "get"):
+        raise LedgerError("atomic Risk Agent authorization requires sizing_result")
+    if not isinstance(context, dict):
+        raise LedgerError("atomic Risk Agent authorization requires risk_context")
+    try:
+        news_minutes = float(context["imminent_news_minutes"])
+        size_factor = float(context.get("size_factor", 1.0))
+    except (KeyError, TypeError, ValueError):
+        raise LedgerError("risk_context is incomplete or invalid") from None
+    if not math.isfinite(news_minutes) or (news_minutes < 0 and news_minutes != -1):
+        raise LedgerError("risk_context imminent_news_minutes is invalid")
+    if not math.isfinite(size_factor) or not 0.1 <= size_factor <= 1.0:
+        raise LedgerError("risk_context size_factor is invalid")
+
+    projection = ledger.replay_account(
+        opening_event.account_id, str(initial_balance), events=prior_events
+    )
+    open_positions = projection["open_positions"]
+    open_risk_pct = 0.0
+    per_symbol_open: dict[str, int] = {}
+    for position in open_positions.values():
+        try:
+            risk_pct = Decimal(str(position.get("risk_pct", "0")))
+        except (InvalidOperation, TypeError, ValueError):
+            raise LedgerError("existing open position has invalid risk_pct") from None
+        if not risk_pct.is_finite() or risk_pct <= 0:
+            raise LedgerError("existing open position has no auditable risk reservation")
+        open_risk_pct += float(risk_pct)
+        symbol = position.get("symbol")
+        if not isinstance(symbol, str) or not symbol.strip():
+            raise LedgerError("existing open position has no valid symbol")
+        per_symbol_open[symbol] = per_symbol_open.get(symbol, 0) + 1
+
+    equity = float(projection["equity"])
+    account = AccountState(
+        equity=equity,
+        open_trades=len(open_positions),
+        open_risk_pct=open_risk_pct,
+        daily_loss_pct=float(projection["daily_loss_pct"]),
+        weekly_loss_pct=float(projection["weekly_loss_pct"]),
+        consecutive_losses=int(projection["consecutive_losses"]),
+        risk_lock_active=bool(projection["risk_lock_active"]),
+        per_symbol_open=per_symbol_open,
+        imminent_news_minutes=news_minutes,
+    )
+    try:
+        entry = float(payload["entry_price"])
+        stop = float(payload["sl"])
+        target = float(payload["tp2"])
+        symbol = str(payload["symbol"])
+        direction = str(payload["direction"])
+        equity_at_entry = Decimal(str(payload["equity_at_entry"]))
+    except (KeyError, TypeError, ValueError, InvalidOperation):
+        raise LedgerError("PositionOpened is missing atomic risk inputs") from None
+    if abs(equity_at_entry - Decimal(str(equity))) > Decimal("0.000001"):
+        raise LedgerError("equity_at_entry is stale relative to the transaction Ledger snapshot")
+
+    verdict = evaluate_risk(
+        symbol, direction, entry, stop, target, entry,
+        acct=account, size_factor=size_factor,
+        fx_timestamp=sizing.get("fx_timestamp") or None,
+    )
+    if not verdict.approved or verdict.sizing_result is None:
+        raise LedgerError("atomic Risk Agent rejected PositionOpened: " + "; ".join(verdict.rejection_reasons))
+
+    authoritative = verdict.sizing_result
+    for field in ("lots", "requested_risk", "actual_risk", "entry_price", "stop_loss"):
+        try:
+            recorded = Decimal(str(sizing[field]))
+            recalculated = Decimal(str(getattr(authoritative, field)))
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            raise LedgerError(f"sizing_result.{field} is not auditable") from None
+        if recorded != recalculated:
+            raise LedgerError(f"atomic Risk Agent sizing mismatch: {field}")
+    for field in ("spec_version", "risk_config_hash", "fx_rate", "fx_timestamp"):
+        if str(sizing.get(field, "")) != str(getattr(authoritative, field, "")):
+            raise LedgerError(f"atomic Risk Agent snapshot mismatch: {field}")
+    if Decimal(str(payload.get("risk_usd", "0"))) != Decimal(str(authoritative.actual_risk)):
+        raise LedgerError("risk_usd does not match atomic Risk Agent authorization")
