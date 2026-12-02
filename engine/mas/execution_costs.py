@@ -54,7 +54,8 @@ class ExecutionCostModel:
     spread_pips: str
     commission_per_lot_per_side_usd: str
     slippage_pips_per_side: str
-    swap_per_lot_per_rollover_usd: str
+    swap_buy_per_lot_per_rollover_usd: str
+    swap_sell_per_lot_per_rollover_usd: str
     rollover_timestamps_utc: tuple[str, ...]
     account_currency: str = "USD"
 
@@ -65,7 +66,8 @@ class ExecutionCostModel:
         required = (
             "version", "price_basis", "spread_pips",
             "commission_per_lot_per_side_usd", "slippage_pips_per_side",
-            "swap_per_lot_per_rollover_usd", "rollover_timestamps_utc",
+            "swap_buy_per_lot_per_rollover_usd", "swap_sell_per_lot_per_rollover_usd",
+            "rollover_timestamps_utc",
         )
         missing = [key for key in required if key not in raw or raw[key] is None]
         if missing:
@@ -82,7 +84,14 @@ class ExecutionCostModel:
         spread = _decimal(raw["spread_pips"], "spread_pips")
         commission = _decimal(raw["commission_per_lot_per_side_usd"], "commission_per_lot_per_side_usd")
         slippage = _decimal(raw["slippage_pips_per_side"], "slippage_pips_per_side")
-        swap = _decimal(raw["swap_per_lot_per_rollover_usd"], "swap_per_lot_per_rollover_usd", allow_negative=True)
+        swap_buy = _decimal(
+            raw["swap_buy_per_lot_per_rollover_usd"],
+            "swap_buy_per_lot_per_rollover_usd", allow_negative=True,
+        )
+        swap_sell = _decimal(
+            raw["swap_sell_per_lot_per_rollover_usd"],
+            "swap_sell_per_lot_per_rollover_usd", allow_negative=True,
+        )
         schedule = raw["rollover_timestamps_utc"]
         if not isinstance(schedule, (list, tuple)):
             raise ExecutionCostError("rollover_timestamps_utc must be a list of explicit timestamps")
@@ -93,7 +102,8 @@ class ExecutionCostModel:
             version=version, price_basis=basis, spread_pips=str(spread),
             commission_per_lot_per_side_usd=str(commission),
             slippage_pips_per_side=str(slippage),
-            swap_per_lot_per_rollover_usd=str(swap),
+            swap_buy_per_lot_per_rollover_usd=str(swap_buy),
+            swap_sell_per_lot_per_rollover_usd=str(swap_sell),
             rollover_timestamps_utc=normalized, account_currency=currency,
         )
 
@@ -184,7 +194,12 @@ class ExecutionCostModel:
         )
         rollovers = sum(opened < _utc(ts, "rollover timestamp") <= closed
                         for ts in self.rollover_timestamps_utc)
-        swap = Decimal(self.swap_per_lot_per_rollover_usd) * quantity * rollovers
+        swap_rate = (
+            Decimal(self.swap_buy_per_lot_per_rollover_usd)
+            if direction.upper() == "BUY"
+            else Decimal(self.swap_sell_per_lot_per_rollover_usd)
+        )
+        swap = swap_rate * quantity * rollovers
         return {
             "commission": str(commission),
             "slippage": str(slippage),
