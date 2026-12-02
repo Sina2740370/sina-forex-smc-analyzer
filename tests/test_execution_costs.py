@@ -13,7 +13,8 @@ def model(**overrides):
         "spread_pips": "1.0",
         "commission_per_lot_per_side_usd": "3.5",
         "slippage_pips_per_side": "0.2",
-        "swap_per_lot_per_rollover_usd": "4.0",
+        "swap_buy_per_lot_per_rollover_usd": "4.0",
+        "swap_sell_per_lot_per_rollover_usd": "2.0",
         "rollover_timestamps_utc": ["2026-01-02T22:00:00Z"],
     }
     values.update(overrides)
@@ -53,7 +54,7 @@ def test_exit_ohlc_is_shifted_to_executable_side_once():
 
 
 def test_round_turn_costs_include_explicit_rollovers_and_signed_swap():
-    configured = model(swap_per_lot_per_rollover_usd="-1.25")
+    configured = model(swap_buy_per_lot_per_rollover_usd="-1.25")
     costs = configured.close_costs(
         "EURUSD", "BUY", "0.5",
         "2026-01-02T21:59:00Z", "2026-01-02T22:01:00Z",
