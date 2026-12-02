@@ -22,7 +22,7 @@ import pandas as pd
 from .aggregator import analyze_mas
 from .contracts import BUY
 from .ledger import SQLiteLedger
-from .risk_agent import AccountState, RISK_RULES, evaluate_risk
+from .risk_agent import AccountState, RISK_RULES, evaluate_risk, validate_ledger_open_event
 from .symbols import get_spec, realized_pnl_usd
 
 
@@ -264,11 +264,18 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                 "equity_at_entry": str(equity),
                 "final_score": float(sig.final_score), "regime": sig.market_regime,
                 "session": sig.session, "sizing_result": sizing_snapshot,
+                "risk_context": {
+                    "imminent_news_minutes": float(acct.imminent_news_minutes),
+                    "size_factor": 1.0,
+                },
             },
         },
             max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
             max_open_trades=RISK_RULES["max_open_trades"],
             max_per_symbol=RISK_RULES["max_per_symbol"],
+            open_event_validator=lambda prior, opening: validate_ledger_open_event(
+                ledger, ledger_initial_balance, prior, opening
+            ),
         )
         pos = {"trade_id": trade_id, "direction": sig.signal, "entry_time": now, "entry": entry,
                "sl": sl, "tp2": tp2, "lots": lots, "risk_usd": risk_usd,
