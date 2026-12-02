@@ -100,6 +100,13 @@ class ExecutionCostModel:
     def to_dict(self) -> dict:
         return asdict(self)
 
+    def validate_symbol(self, symbol: str) -> None:
+        spec = get_spec(symbol)
+        if not spec.quote_is_usd:
+            raise ExecutionCostError(
+                f"{symbol} requires an independent quote-to-USD conversion feed; this model supports USD quote currencies only"
+            )
+
     def spread_price(self, symbol: str) -> Decimal:
         return Decimal(str(get_spec(symbol).pip)) * Decimal(self.spread_pips)
 
