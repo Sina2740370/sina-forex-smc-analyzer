@@ -13,7 +13,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 
 class LedgerError(Exception):
@@ -533,6 +533,7 @@ class SQLiteLedger:
         max_open_risk_pct: Decimal | str = Decimal("3.0"),
         max_open_trades: int = 3,
         max_per_symbol: int = 1,
+        open_event_validator: Callable[[list[LedgerEvent], LedgerEvent], None] | None = None,
     ) -> tuple[LedgerEvent, bool]:
         # Non-position events (e.g. daily/weekly reset markers) do not
         # reserve exposure. Avoid forwarding reservation kwargs for them so
@@ -548,6 +549,7 @@ class SQLiteLedger:
                 max_open_risk_pct=max_open_risk_pct,
                 max_open_trades=max_open_trades,
                 max_per_symbol=max_per_symbol,
+                open_event_validator=open_event_validator,
             )
         else:
             events = self.append_events([event])
@@ -560,6 +562,7 @@ class SQLiteLedger:
         max_open_risk_pct: Decimal | str = Decimal("3.0"),
         max_open_trades: int = 3,
         max_per_symbol: int = 1,
+        open_event_validator: Callable[[list[LedgerEvent], LedgerEvent], None] | None = None,
     ) -> list[tuple[LedgerEvent, bool]]:
         if isinstance(max_open_trades, bool) or not isinstance(max_open_trades, int) or max_open_trades < 1:
             raise LedgerError("max_open_trades must be a positive integer")
@@ -644,6 +647,17 @@ class SQLiteLedger:
                 ).fetchall()
                 account_events = [self._row_to_event(row) for row in rows]
                 self._validate_position_lifecycle_events(account_events)
+                if open_event_validator is not None:
+                    # Re-authorize each newly inserted v2 opening against the exact
+                    # transaction snapshot immediately preceding that opening.
+                    # BEGIN IMMEDIATE prevents another writer changing this prefix.
+                    for stored_event, was_inserted in results:
+                        if (was_inserted and stored_event.account_id == account_id
+                                and stored_event.event_type == "PositionOpened"
+                                and stored_event.schema_version == 2):
+                            prefix = [event for event in account_events
+                                      if event.sequence < stored_event.sequence]
+                            open_event_validator(prefix, stored_event)
                 if any(
                     item["account_id"] == account_id
                     and item["event_type"] == "PositionOpened"
@@ -704,8 +718,11 @@ class SQLiteLedger:
             ).fetchall()
         return [self._row_to_event(row) for row in rows]
 
-    def replay_account(self, account_id: str, initial_balance: str) -> dict[str, Any]:
-        """Rebuild Paper/Backtest accounting and risk state from immutable events."""
+    def replay_account(
+        self, account_id: str, initial_balance: str,
+        *, events: Iterable[LedgerEvent] | None = None,
+    ) -> dict[str, Any]:
+        """Rebuild accounting from immutable events, optionally a transaction snapshot."""
         def dec(value: Any, field: str) -> Decimal:
             if not isinstance(value, str):
                 raise LedgerError(f"{field} must be encoded as a decimal string")
@@ -736,7 +753,7 @@ class SQLiteLedger:
         weekly_loss_by_week: dict[str, Decimal] = {}
         runs = 0
         last_run_ts = None
-        events = self.read_events(account_id)
+        events = list(events) if events is not None else self.read_events(account_id)
 
         for event in events:
             if event.event_type not in SUPPORTED_EVENT_TYPES:
