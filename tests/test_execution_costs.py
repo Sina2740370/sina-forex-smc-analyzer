@@ -62,6 +62,11 @@ def test_round_turn_costs_include_explicit_rollovers_and_signed_swap():
     assert costs["commission"] == "3.50"
     assert Decimal(costs["slippage"]) == Decimal("2.0")
     assert costs["swap"] == "-0.625"
+    sell_costs = configured.close_costs(
+        "EURUSD", "SELL", "0.5",
+        "2026-01-02T21:59:00Z", "2026-01-02T22:01:00Z",
+    )
+    assert sell_costs["swap"] == "1.00"
     assert costs["rollover_count"] == 1
     assert costs["execution_cost_status"] == "CONFIGURED_UNCERTIFIED_PROVIDER"
 
