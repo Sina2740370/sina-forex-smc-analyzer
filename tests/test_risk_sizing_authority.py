@@ -4,7 +4,10 @@ from decimal import Decimal
 
 import pytest
 
-from engine.mas.risk_agent import (\n    AccountState, RISK_RULES, evaluate_risk, validate_ledger_open_event,\n)\nfrom engine.mas.ledger import SQLiteLedger
+from engine.mas.risk_agent import (
+    AccountState, RISK_RULES, evaluate_risk, validate_ledger_open_event,
+)
+from engine.mas.ledger import SQLiteLedger
 
 
 def test_risk_agent_returns_immutable_auditable_sizing_result():
