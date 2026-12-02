@@ -159,18 +159,25 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
     stop_valid = direction_valid and ((sl < entry) if direction == "BUY" else (sl > entry))
     target_valid = direction_valid and ((tp2 > entry) if direction == "BUY" else (tp2 < entry))
     rr = abs(tp2 - entry) / risk_dist if risk_dist > 0 else 0.0
+    # Apply the configured half-size throttle after two consecutive losses.
+    # Three losses remain a hard stop through R-ADDTOLOSS below.
+    loss_size_factor = (
+        0.5 if acct.consecutive_losses >= RISK_RULES["consecutive_losses_half"] else 1.0
+    )
+    effective_size_factor = size_factor * loss_size_factor
     risk_usd_full = acct.equity * RISK_RULES["risk_per_trade_pct"] / 100.0 if inputs_valid else 0.0
-    requested_risk = risk_usd_full * max(0.1, size_factor) if inputs_valid else 0.0
+    requested_risk = risk_usd_full * effective_size_factor if inputs_valid else 0.0
     pips = risk_dist / SYM_SPEC[symbol]["pip"] if symbol in SYM_SPEC else 0.0
     lots, risk_amount = 0.0, 0.0
     sizing_error = ""
-    if inputs_valid and direction_valid and stop_valid and target_valid and symbol in SYM_SPEC and 0.1 <= size_factor <= 1.0:
+    if (inputs_valid and direction_valid and stop_valid and target_valid
+            and symbol in SYM_SPEC and 0.1 <= effective_size_factor <= 1.0):
         try:
             lots, risk_amount = size_lots_for_risk(symbol, entry, sl, requested_risk)
         except (KeyError, ValueError, ArithmeticError) as exc:
             sizing_error = str(exc)
     else:
-        sizing_error = "ورودی، نماد، جهت، SL، TP یا ضریب حجم نامعتبر است"
+        sizing_error = "ورودی، نماد، جهت، SL، TP یا ضریب حجم مؤثر نامعتبر است"
 
     g("R-RR", rr >= RISK_RULES["min_rr"] - 1e-9, f"RR={rr:.2f} < {RISK_RULES['min_rr']}")
     g("R-OPEN", acct.open_trades < RISK_RULES["max_open_trades"],
