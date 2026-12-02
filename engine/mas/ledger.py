@@ -723,6 +723,7 @@ class SQLiteLedger:
         last_mark_at: dict[str, datetime] = {}
         seen_trade_ids: set[str] = set()
         closed_trades: list[dict[str, Any]] = []
+        position_closed_trade_index: dict[str, int] = {}
         risk_lock_active = False
         consecutive_losses = 0
         daily_loss_pct = Decimal("0")
@@ -877,7 +878,7 @@ class SQLiteLedger:
                 # historical opening equity. Caller-supplied deltas are retained in
                 # the event for audit/legacy compatibility, but must not be added:
                 # doing so counts the same realized loss twice.
-                closed_trades.append({
+                closed_trade = {
                     "trade_id": trade_id,
                     "symbol": position["symbol"],
                     "direction": position["direction"],
@@ -895,7 +896,21 @@ class SQLiteLedger:
                     "session": position["session"],
                     "regime": position["regime"],
                     "final_score": position["final_score"],
-                })
+                }
+                # Expose one completed-trade row even when the immutable event
+                # history contains several partial settlements for this trade.
+                # Financial totals remain the exact sum of the individual events.
+                existing_index = position_closed_trade_index.get(trade_id)
+                if existing_index is None:
+                    position_closed_trade_index[trade_id] = len(closed_trades)
+                    closed_trades.append(closed_trade)
+                else:
+                    aggregate = closed_trades[existing_index]
+                    for field in ("lots", "pnl_usd", "pnl_gross", "commission", "slippage", "swap"):
+                        aggregate[field] = str(Decimal(aggregate[field]) + Decimal(closed_trade[field]))
+                    aggregate["exit_time"] = closed_trade["exit_time"]
+                    aggregate["exit"] = closed_trade["exit"]
+                    aggregate["outcome"] = closed_trade["outcome"]
                 remaining_lots = position["lots"] - closed_lots
                 if remaining_lots == 0:
                     positions.pop(trade_id)
