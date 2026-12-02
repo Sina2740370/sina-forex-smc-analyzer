@@ -218,3 +218,29 @@ def test_ledger_open_rechecks_daily_loss_gate_from_committed_events(tmp_path):
             ),
         )
     assert all(event.trade_id != "next-trade" for event in ledger.read_events("paper-account"))
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("lot_step", "0.001"),
+        ("min_lot", "0.02"),
+        ("max_lot", "100"),
+        ("rounding_mode", "ROUND_UP"),
+    ],
+)
+def test_ledger_open_rejects_forged_sizing_constraints_and_rounding(
+    tmp_path, field, value
+):
+    ledger = SQLiteLedger(tmp_path / f"risk-authority-forged-{field}.db")
+    event = _authorized_open_event()
+    event["payload"]["sizing_result"][field] = value
+
+    with pytest.raises(LedgerError, match=f"atomic Risk Agent (sizing|snapshot) mismatch: {field}"):
+        ledger.append_event(
+            event,
+            max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
+            open_event_validator=lambda prior, opening: validate_ledger_open_event(
+                ledger, "10000.0", prior, opening
+            ),
+        )
+    assert ledger.read_events("paper-account") == []
