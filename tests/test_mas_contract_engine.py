@@ -78,3 +78,20 @@ def test_contract_profile_rejects_inconsistent_contract_math():
             Decimal("2"), Decimal("0.0001"), Decimal("10"), Decimal("0.01"),
             Decimal("0.01"), Decimal("10"), Decimal("1"), 5,
         )
+
+
+def test_contract_profile_normalizes_decimal_inputs_and_rejects_non_finite_spread():
+    from engine.mas.contract_engine import ContractProfile
+
+    profile = ContractProfile(
+        "ABCUSD", "ABC", "USD", "100000", "0.00001", "1",
+        "0.0001", "10", "0.01", "0.01", "10", "0.5", 5,
+    )
+    assert profile.contract_size == Decimal("100000")
+    assert profile.typical_spread_pips == Decimal("0.5")
+
+    with pytest.raises(ValueError, match="finite"):
+        ContractProfile(
+            "ABCUSD", "ABC", "USD", "100000", "0.00001", "1",
+            "0.0001", "10", "0.01", "0.01", "10", "NaN", 5,
+        )
