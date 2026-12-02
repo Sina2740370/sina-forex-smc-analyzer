@@ -7,7 +7,7 @@ import pytest
 from engine.mas.risk_agent import (
     AccountState, RISK_RULES, evaluate_risk, validate_ledger_open_event,
 )
-from engine.mas.ledger import SQLiteLedger
+from engine.mas.ledger import LedgerError, SQLiteLedger
 
 
 def test_risk_agent_returns_immutable_auditable_sizing_result():
@@ -156,7 +156,7 @@ def test_ledger_open_is_reauthorized_against_transaction_snapshot(tmp_path):
 def test_ledger_open_rejects_stale_equity_snapshot_inside_transaction(tmp_path):
     ledger = SQLiteLedger(tmp_path / "risk-authority-stale-equity.db")
     event = _authorized_open_event(equity_at_entry="9999.0")
-    with pytest.raises(Exception, match="equity_at_entry is stale"):
+    with pytest.raises(LedgerError, match="equity_at_entry is stale"):
         ledger.append_event(
             event,
             max_open_risk_pct=RISK_RULES["max_concurrent_risk_pct"],
