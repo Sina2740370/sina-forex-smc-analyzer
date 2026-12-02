@@ -57,6 +57,8 @@ class BTResult:
     trades: list = field(default_factory=list)
     equity_start: float = RISK_RULES["equity_default"]
     equity_end: float = RISK_RULES["equity_default"]
+    execution_cost_model_version: str | None = None
+    execution_cost_status: str = "LEGACY_GROSS_ONLY_UNCERTIFIED"
 
     @property
     def wins(self) -> int:
@@ -104,6 +106,8 @@ class BTResult:
             "total_pnl_usd": round(sum(t.pnl_usd for t in self.trades), 2),
             "max_drawdown_pct": round(self.max_drawdown_pct, 2),
             "equity_end": round(self.equity_end, 2),
+            "execution_cost_model_version": self.execution_cost_model_version,
+            "execution_cost_status": self.execution_cost_status,
             "by_regime": self.by("regime"), "by_session": self.by("session"),
             "top_wait_reasons": dict(sorted(self.wait_reasons.items(), key=lambda kv: -kv[1])[:6]),
         }
@@ -141,7 +145,14 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
 
     step = pd.Timedelta(hours=step_hours)
 
-    res = BTResult(symbol=symbol)
+    res = BTResult(
+        symbol=symbol,
+        execution_cost_model_version=cost_model.version if cost_model else None,
+        execution_cost_status=(
+            "CONFIGURED_UNCERTIFIED_PROVIDER" if cost_model
+            else "LEGACY_GROSS_ONLY_UNCERTIFIED"
+        ),
+    )
     equity = res.equity_start
     acct = AccountState(equity=equity, consecutive_losses=0)
     ledger = SQLiteLedger(":memory:")
