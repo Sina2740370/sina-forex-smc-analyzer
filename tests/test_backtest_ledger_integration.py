@@ -1,6 +1,8 @@
 """Backtest-to-Ledger accounting integration tests."""
 from types import SimpleNamespace
 
+from decimal import Decimal
+
 import pandas as pd
 import pytest
 
@@ -426,20 +428,26 @@ def test_configured_execution_costs_match_between_paper_and_backtest(tmp_path, m
     paper_trade = paper_result["closed_this_cycle"][0]
     bt_trade = bt.trades[0]
     assert bt_trade.entry == pytest.approx(paper_trade["entry"], abs=1e-12)
-    assert bt_trade.exit == pytest.approx(paper_trade["exit"], abs=1e-12)
     assert bt_trade.pnl_usd == pytest.approx(paper_trade["pnl_usd"], abs=0.01)
     assert bt.equity_end == pytest.approx(
         _paper_state_for_test(paper_out)["equity"], abs=0.01
     )
 
+    close_payloads = {}
     for account in ("paper", "backtest"):
         closes = [event for event in captured[account]
                   if event["event_type"] == "PositionClosed"]
         assert len(closes) == 1
         payload = closes[0]["payload"]
+        close_payloads[account] = payload
         assert payload["execution_cost_model_version"] == "parity-cost-v1"
         assert payload["price_basis"] == "MID"
         assert Decimal(payload["commission"]) > 0
         assert Decimal(payload["slippage"]) > 0
         assert payload["swap"] == "0"
         assert payload["execution_cost_status"] == "CONFIGURED_UNCERTIFIED_PROVIDER"
+    assert float(close_payloads["paper"]["exit_price"]) == pytest.approx(
+        float(close_payloads["backtest"]["exit_price"]), abs=1e-12
+    )
+    for field in ("pnl_gross", "commission", "slippage", "swap"):
+        assert Decimal(close_payloads["paper"][field]) == Decimal(close_payloads["backtest"][field])
