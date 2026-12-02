@@ -1121,6 +1121,33 @@ def _v2_open_event(
 
 
 
+
+
+def test_open_event_validator_runs_inside_transaction_and_rolls_back(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "atomic-open-validator.db")
+    baseline = _v2_open_event(key="atomic-baseline", trade_id="baseline")
+    ledger.append_event(baseline, max_open_risk_pct="3.0")
+    candidate = _v2_open_event(key="atomic-candidate", trade_id="candidate")
+    observed = {}
+
+    def reject_after_observing_prefix(prior_events, opening_event):
+        observed["prior_trade_ids"] = [event.trade_id for event in prior_events
+                                       if event.event_type == "PositionOpened"]
+        observed["opening_trade_id"] = opening_event.trade_id
+        raise LedgerError("deliberate atomic validator rejection")
+
+    with pytest.raises(LedgerError, match="deliberate atomic validator rejection"):
+        ledger.append_event(
+            candidate, max_open_risk_pct="3.0",
+            open_event_validator=reject_after_observing_prefix,
+        )
+    assert observed == {
+        "prior_trade_ids": ["baseline"],
+        "opening_trade_id": "candidate",
+    }
+    events = ledger.read_events("paper-account")
+    assert [event.trade_id for event in events if event.event_type == "PositionOpened"] == ["baseline"]
+
 def test_concurrent_v2_open_risk_reservations_cannot_oversubscribe_cap(tmp_path):
     """Two writers racing for 0.5% each cannot exceed a shared 0.75% cap."""
     from concurrent.futures import ThreadPoolExecutor
