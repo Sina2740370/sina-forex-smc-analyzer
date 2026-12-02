@@ -66,7 +66,7 @@ def test_cache_timestamp_in_future_is_invalid(monkeypatch):
 
 def _topdown_records(overrides=None):
     records = {
-        "1wk": [{"time": "2026-11-13T00:00:00+00:00"}],
+        "1wk": [{"time": "2026-11-08T00:00:00+00:00"}],
         "1d": [{"time": "2026-11-14T00:00:00+00:00"}],
         "4h": [{"time": "2026-11-16T00:00:00+00:00"}],
         "1h": [{"time": "2026-11-16T08:00:00+00:00"}],
