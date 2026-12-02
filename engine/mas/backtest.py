@@ -21,6 +21,7 @@ import pandas as pd
 
 from .aggregator import analyze_mas
 from .contracts import BUY
+from .execution_costs import ExecutionCostModel
 from .ledger import SQLiteLedger
 from .risk_agent import AccountState, RISK_RULES, evaluate_risk, validate_ledger_open_event
 from .symbols import get_spec, realized_pnl_usd
@@ -110,10 +111,19 @@ class BTResult:
 def backtest_mas(df15: pd.DataFrame, symbol: str,
                  start: str | None = None, end: str | None = None,
                  step_hours: int = 8, spread_price: float | None = None,
-                 progress: bool = False, feeds=None, cfg: dict | None = None) -> BTResult:
+                 progress: bool = False, feeds=None, cfg: dict | None = None,
+                 execution_cost_model: dict | None = None) -> BTResult:
     """بک‌تست walk-forward: در هر نقطه تصمیم فقط گذشته دیده می‌شود؛ خروج با M15 آینده."""
     spec = get_spec(symbol)
-    sp = spec.spread_price() if spread_price is None else spread_price
+    cost_model = (
+        ExecutionCostModel.from_mapping(execution_cost_model)
+        if execution_cost_model is not None else None
+    )
+    if cost_model is not None:
+        cost_model.validate_symbol(symbol)
+    sp = float(cost_model.spread_price(symbol)) if cost_model else (
+        spec.spread_price() if spread_price is None else spread_price
+    )
     df = df15.dropna().drop_duplicates("time").sort_values("time").reset_index(drop=True)
     t0 = pd.to_datetime(start, utc=True) if start else df["time"].iloc[0] + pd.Timedelta(days=250)
     t1 = pd.to_datetime(end, utc=True) if end else df["time"].iloc[-1]
@@ -151,7 +161,15 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
     for i, now in enumerate(times):
         # ۱) مدیریت معامله باز روی کندل‌های M15 از آخرین ایندکس تا now
         if pos is not None:
-            outcome = _advance_position(pos, df, t_arr, now, spec)
+            position_cost_model = (
+                ExecutionCostModel.from_mapping(pos["execution_cost_model"])
+                if pos.get("execution_cost_model") else None
+            )
+            exit_frame = (
+                position_cost_model.exit_side_frame(df, symbol, pos["direction"])
+                if position_cost_model is not None else df
+            )
+            outcome = _advance_position(pos, exit_frame, t_arr, now, spec)
             if outcome is not None:
                 exit_px, exit_time, last_idx, was_loss = outcome
                 gross_pnl = realized_pnl_usd(
@@ -176,7 +194,20 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                         "occurred_at": exit_ts, "payload": {"weekly_risk_week": exit_week},
                     })
                     current_projection = ledger.replay_account(ledger_account_id, ledger_initial_balance)
-                loss_delta = max(0.0, -gross_pnl) / max(float(current_projection["equity"]), 1e-9) * 100.0
+                costs = (
+                    position_cost_model.close_costs(
+                        symbol, pos["direction"], pos["lots"], pos["entry_time"], exit_ts
+                    )
+                    if position_cost_model is not None else {
+                        "commission": "0", "slippage": "0", "swap": "0",
+                        "execution_cost_status": "LEGACY_GROSS_ONLY_UNCERTIFIED",
+                    }
+                )
+                net_pnl = (
+                    Decimal(str(gross_pnl)) - Decimal(costs["commission"])
+                    - Decimal(costs["slippage"]) - Decimal(costs["swap"])
+                )
+                loss_delta = max(0.0, -float(net_pnl)) / max(float(current_projection["equity"]), 1e-9) * 100.0
                 ledger.append_event({
                     "account_id": ledger_account_id, "trade_id": pos["trade_id"],
                     "event_type": "PositionClosed",
@@ -184,7 +215,7 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                     "occurred_at": exit_ts,
                     "payload": {
                         "lots_closed": str(pos["lots"]), "pnl_gross": str(gross_pnl),
-                        "commission": "0", "slippage": "0", "swap": "0",
+                        **costs,
                         "daily_loss_pct_delta": str(loss_delta),
                         "weekly_loss_pct_delta": str(loss_delta),
                         "consecutive_loss_stop": RISK_RULES["consecutive_losses_stop"],
@@ -233,8 +264,15 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
             continue
         row = df.iloc[j]
         d = 1 if sig.signal == BUY else -1
-        entry = float(row["close"]) + d * sp
-        sl, tp2 = float(sig.cand["sl"]), float(sig.cand["tp2"])
+        if cost_model is not None:
+            entry_reference = str(row["close"])
+            entry = float(cost_model.executable_price(symbol, sig.signal, "ENTRY", entry_reference))
+            sl = float(cost_model.executable_price(symbol, sig.signal, "EXIT", sig.cand["sl"]))
+            tp2 = float(cost_model.executable_price(symbol, sig.signal, "EXIT", sig.cand["tp2"]))
+        else:
+            entry_reference = str(row["close"])
+            entry = float(row["close"]) + d * sp
+            sl, tp2 = float(sig.cand["sl"]), float(sig.cand["tp2"])
         if not (0 < abs(entry - sl) and abs(tp2 - entry) > 0):
             continue
         execution_verdict = evaluate_risk(
@@ -264,6 +302,8 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                 "equity_at_entry": str(equity),
                 "final_score": float(sig.final_score), "regime": sig.market_regime,
                 "session": sig.session, "sizing_result": sizing_snapshot,
+                "entry_reference_price": entry_reference,
+                "execution_cost_model": cost_model.to_dict() if cost_model else None,
                 "risk_context": {
                     "imminent_news_minutes": float(acct.imminent_news_minutes),
                     "size_factor": 1.0,
@@ -280,6 +320,7 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
         pos = {"trade_id": trade_id, "direction": sig.signal, "entry_time": now, "entry": entry,
                "sl": sl, "tp2": tp2, "lots": lots, "risk_usd": risk_usd,
                "sizing_result": execution_verdict.sizing_result,
+               "execution_cost_model": cost_model.to_dict() if cost_model else None,
                "last_idx": j, "regime": sig.market_regime, "session": sig.session,
                "final_score": float(sig.final_score), "confidence": float(sig.confidence)}
         res.n_signals += 1
@@ -288,7 +329,15 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                   f"{len(res.trades)} معامله بسته", flush=True)
 
     if pos is not None:      # بستن معامله بازِ باقیمانده با آخرین کلوز (نشانه‌گذاری‌شده)
-        outcome = _advance_position(pos, df, t_arr, df["time"].iloc[-1], spec,
+        position_cost_model = (
+            ExecutionCostModel.from_mapping(pos["execution_cost_model"])
+            if pos.get("execution_cost_model") else None
+        )
+        exit_frame = (
+            position_cost_model.exit_side_frame(df, symbol, pos["direction"])
+            if position_cost_model is not None else df
+        )
+        outcome = _advance_position(pos, exit_frame, t_arr, df["time"].iloc[-1], spec,
                                     force_exit=True)
         if outcome is not None:
             exit_px, exit_time, last_idx, _ = outcome
@@ -314,7 +363,20 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                     "occurred_at": exit_ts, "payload": {"weekly_risk_week": exit_week},
                 })
                 current_projection = ledger.replay_account(ledger_account_id, ledger_initial_balance)
-            loss_delta = max(0.0, -gross_pnl) / max(float(current_projection["equity"]), 1e-9) * 100.0
+            costs = (
+                position_cost_model.close_costs(
+                    symbol, pos["direction"], pos["lots"], pos["entry_time"], exit_ts
+                )
+                if position_cost_model is not None else {
+                    "commission": "0", "slippage": "0", "swap": "0",
+                    "execution_cost_status": "LEGACY_GROSS_ONLY_UNCERTIFIED",
+                }
+            )
+            net_pnl = (
+                Decimal(str(gross_pnl)) - Decimal(costs["commission"])
+                - Decimal(costs["slippage"]) - Decimal(costs["swap"])
+            )
+            loss_delta = max(0.0, -float(net_pnl)) / max(float(current_projection["equity"]), 1e-9) * 100.0
             ledger.append_event({
                 "account_id": ledger_account_id, "trade_id": pos["trade_id"],
                 "event_type": "PositionClosed",
@@ -322,7 +384,7 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
                 "occurred_at": exit_ts,
                 "payload": {
                     "lots_closed": str(pos["lots"]), "pnl_gross": str(gross_pnl),
-                    "commission": "0", "slippage": "0", "swap": "0",
+                    **costs,
                     "daily_loss_pct_delta": str(loss_delta),
                     "weekly_loss_pct_delta": str(loss_delta),
                     "consecutive_loss_stop": RISK_RULES["consecutive_losses_stop"],
