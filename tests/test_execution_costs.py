@@ -57,7 +57,7 @@ def test_round_turn_costs_include_explicit_rollovers_and_signed_swap():
         "2026-01-02T21:59:00Z", "2026-01-02T22:01:00Z",
     )
     assert costs["commission"] == "3.50"
-    assert costs["slippage"] == "0.0020"
+    assert costs["slippage"] == "2.00"
     assert costs["swap"] == "-0.625"
     assert costs["rollover_count"] == 1
     assert costs["execution_cost_status"] == "CONFIGURED_UNCERTIFIED_PROVIDER"
