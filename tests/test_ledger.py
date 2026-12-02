@@ -1082,6 +1082,45 @@ def _v2_open_event(
 
 
 
+
+def test_concurrent_v2_open_risk_reservations_cannot_oversubscribe_cap(tmp_path):
+    """Two writers racing for 0.5% each cannot exceed a shared 0.75% cap."""
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    ledger = SQLiteLedger(tmp_path / "concurrent-atomic-risk.db")
+    barrier = Barrier(2)
+
+    def try_reserve(index, symbol):
+        event = _v2_open_event(
+            key=f"concurrent-open-{index}",
+            trade_id=f"concurrent-trade-{index}",
+            symbol=symbol,
+            payload_overrides={"symbol": symbol},
+        )
+        barrier.wait(timeout=10)
+        try:
+            ledger.append_event(event, max_open_risk_pct="0.75")
+            return True
+        except LedgerError:
+            return False
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(
+            lambda item: try_reserve(*item),
+            ((0, "EURUSD"), (1, "GBPUSD")),
+        ))
+
+    assert sorted(outcomes) == [False, True]
+    events = ledger.read_events("paper-account")
+    opened = [event for event in events if event.event_type == "PositionOpened"]
+    assert len(opened) == 1
+    assert opened[0].trade_id in {"concurrent-trade-0", "concurrent-trade-1"}
+    assert sum(
+        (Decimal(str(event.payload["risk_pct"])) for event in opened),
+        Decimal("0"),
+    ) <= Decimal("0.75")
+
 def test_v2_open_risk_reservation_is_atomic_and_rolls_back_over_cap(tmp_path):
     ledger = SQLiteLedger(tmp_path / "atomic-risk-reservation.db")
     for index, symbol in enumerate(("EURUSD", "GBPUSD")):
