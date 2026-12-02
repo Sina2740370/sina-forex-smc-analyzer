@@ -389,7 +389,8 @@ def test_configured_execution_costs_match_between_paper_and_backtest(tmp_path, m
         "spread_pips": "1.0",
         "commission_per_lot_per_side_usd": "3.5",
         "slippage_pips_per_side": "0.2",
-        "swap_per_lot_per_rollover_usd": "0",
+        "swap_buy_per_lot_per_rollover_usd": "0",
+        "swap_sell_per_lot_per_rollover_usd": "0",
         "rollover_timestamps_utc": [],
     }
     captured = {"paper": [], "backtest": []}
