@@ -435,6 +435,10 @@ def test_configured_execution_costs_match_between_paper_and_backtest(tmp_path, m
     bt_trade = bt.trades[0]
     assert bt_trade.entry == pytest.approx(paper_trade["entry"], abs=1e-12)
     assert bt_trade.pnl_usd == pytest.approx(paper_trade["pnl_usd"], abs=0.01)
+    assert bt.summary()["execution_cost_model_version"] == "parity-cost-v1"
+    assert bt.summary()["execution_cost_status"] == "CONFIGURED_UNCERTIFIED_PROVIDER"
+    assert paper_result["execution_cost_status"] == "CONFIGURED_UNCERTIFIED_PROVIDER"
+    assert "parity-cost-v1" in paper_result["execution_cost_model_versions"]
     assert bt.equity_end == pytest.approx(
         _paper_state_for_test(paper_out)["equity"], abs=0.01
     )
