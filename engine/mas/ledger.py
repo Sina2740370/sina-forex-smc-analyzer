@@ -841,6 +841,7 @@ class SQLiteLedger:
                     "regime": payload.get("regime", ""),
                     "session": payload.get("session", ""),
                     "sizing_result": payload.get("sizing_result"),
+                    "execution_cost_model": payload.get("execution_cost_model"),
                     "unrealized_pnl": Decimal("0"),
                 }
             elif event.event_type == "PositionMarked":
