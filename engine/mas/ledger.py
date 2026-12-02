@@ -666,7 +666,7 @@ class SQLiteLedger:
                         )
                     if len(open_positions) > max_open_trades:
                         raise LedgerError(
-                            f"open trade count {len(open_positions)} exceeds atomic reservation limit {max_open_trades}"
+                            f"trade count exceeds atomic reservation limit: {len(open_positions)} > {max_open_trades}"
                         )
                     symbol_counts: dict[str, int] = {}
                     for _, _, symbol in open_positions.values():
