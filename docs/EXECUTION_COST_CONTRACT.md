@@ -11,8 +11,8 @@ Pass an execution_cost_model mapping to Paper or Backtest:
 - version: immutable model identifier.
 - price_basis: BID, ASK, or MID. LAST and unknown bases are rejected.
 - spread_pips: full spread in pips (not half spread).
-- commission_per_lot_per_side_usd: USD per lot per side; round-turn cost is twice this value times lots.
-- slippage_pips_per_side: adverse slippage charged per side in pips. It is recorded as a separate monetary cost and is not also embedded in fill prices.
+- commission_per_lot_per_side_usd: USD per lot per side; the model applies the same explicit rate to entry and exit, so round-turn cost is twice this value times lots.
+- slippage_pips_per_side: adverse slippage charged symmetrically on entry and exit in pips. It is recorded as a separate monetary cost and is not also embedded in fill prices.
 - swap_buy_per_lot_per_rollover_usd and swap_sell_per_lot_per_rollover_usd: separate signed USD amounts per lot per explicitly supplied rollover instant. Negative values are credits.
 - rollover_timestamps_utc: explicit timezone-aware ISO-8601 timestamps. No weekday or triple-swap convention is inferred.
 - account_currency: currently USD only.
@@ -34,7 +34,7 @@ BUY entry uses Ask and BUY exit uses Bid. SELL entry uses Bid and SELL exit uses
 
 ## Accounting
 
-The ledger continues to store gross PnL and separately records commission, slippage, and signed swap. Net PnL is gross minus commission minus slippage minus swap. Spread is reflected once in the executable entry and exit prices, not subtracted again as a monetary fee. The complete model version and price-side metadata are copied into each opening/closing event for replay.
+The ledger continues to store gross PnL and separately records commission, slippage, and signed swap. Net PnL is gross minus commission minus slippage minus swap. Spread is reflected once in the executable entry and exit prices, not subtracted again as a monetary fee. The complete immutable model snapshot is stored on the opening event and position projection. The close event records the exact model version, quote basis, spread metadata, rollover count, and realized monetary cost breakdown for deterministic replay.
 
 ## Validation gates still required
 
@@ -42,5 +42,5 @@ The ledger continues to store gross PnL and separately records commission, slipp
 2. Supply instrument-specific lot, tick, pip, contract, and conversion metadata with version hashes.
 3. Validate fills against quote/tick history, including gaps and stop/target collisions.
 4. Validate commission schedule and rollover timestamps against authoritative account terms.
-5. Run deterministic Paper/Backtest parity fixtures using identical data and model snapshots.
+5. Run deterministic Paper/Backtest parity fixtures using identical data and model snapshots, including a changed configuration between entry and exit to prove the open position retains its original model.
 6. Keep results labeled uncertified until all provider and historical validation gates pass.
