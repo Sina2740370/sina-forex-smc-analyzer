@@ -145,6 +145,29 @@ def test_risk_agent_fails_closed_on_invalid_account_state(account):
     assert verdict.gates[0].passed is False
 
 
+
+def test_risk_agent_halves_size_after_two_consecutive_losses():
+    baseline = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(consecutive_losses=0),
+    )
+    throttled = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(consecutive_losses=2),
+    )
+    assert baseline.approved and throttled.approved
+    assert throttled.risk_amount == pytest.approx(baseline.risk_amount * 0.5)
+    assert throttled.sizing_result.requested_risk == pytest.approx(
+        baseline.sizing_result.requested_risk * 0.5
+    )
+    stopped = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(consecutive_losses=3),
+    )
+    assert not stopped.approved
+    assert any(g.gate == "R-ADDTOLOSS" and not g.passed for g in stopped.gates)
+
+
 def test_risk_agent_accepts_explicit_unavailable_news_calendar():
     account = AccountState(imminent_news_minutes=-1.0)
     verdict = evaluate_risk("EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000, acct=account)
