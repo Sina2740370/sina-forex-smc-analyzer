@@ -59,7 +59,7 @@ def test_paper_and_backtest_match_same_market_input_through_take_profit(
     captured_events = {"paper": [], "backtest": []}
     original_append_events = SQLiteLedger.append_events
 
-    def capture_append_events(self, events):
+    def capture_append_events(self, events, **kwargs):
         batch = list(events)
         for event in batch:
             account = event.get("account_id")
@@ -67,7 +67,7 @@ def test_paper_and_backtest_match_same_market_input_through_take_profit(
                 captured_events["paper"].append(dict(event))
             elif account == "backtest:EURUSD":
                 captured_events["backtest"].append(dict(event))
-        return original_append_events(self, batch)
+        return original_append_events(self, batch, **kwargs)
 
     monkeypatch.setattr(SQLiteLedger, "append_events", capture_append_events)
 
@@ -211,7 +211,7 @@ def test_paper_and_backtest_match_same_market_input_through_stop_loss(
     captured_events = {"paper": [], "backtest": []}
     original_append_events = SQLiteLedger.append_events
 
-    def capture_append_events(self, events):
+    def capture_append_events(self, events, **kwargs):
         batch = list(events)
         for event in batch:
             account = event.get("account_id")
@@ -219,7 +219,7 @@ def test_paper_and_backtest_match_same_market_input_through_stop_loss(
                 captured_events["paper"].append(dict(event))
             elif account == "backtest:EURUSD":
                 captured_events["backtest"].append(dict(event))
-        return original_append_events(self, batch)
+        return original_append_events(self, batch, **kwargs)
 
     monkeypatch.setattr(SQLiteLedger, "append_events", capture_append_events)
 
