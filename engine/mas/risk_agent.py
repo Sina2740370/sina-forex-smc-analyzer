@@ -330,16 +330,32 @@ def validate_ledger_open_event(ledger, initial_balance: str, prior_events, openi
         raise LedgerError("atomic Risk Agent rejected PositionOpened: " + "; ".join(verdict.rejection_reasons))
 
     authoritative = verdict.sizing_result
-    for field in ("lots", "requested_risk", "actual_risk", "entry_price", "stop_loss"):
+    # Compare every deterministic sizing output, not merely lots and total risk.
+    # Otherwise a persisted snapshot could carry forged lot constraints or
+    # rounding metadata while still passing the Ledger's arithmetic checks.
+    for field in (
+        "lots", "requested_risk", "actual_risk", "entry_price", "stop_loss",
+        "per_lot_risk", "lot_step", "min_lot", "max_lot",
+    ):
         try:
             recorded = Decimal(str(sizing[field]))
             recalculated = Decimal(str(getattr(authoritative, field)))
         except (KeyError, InvalidOperation, TypeError, ValueError):
             raise LedgerError(f"sizing_result.{field} is not auditable") from None
-        if recorded != recalculated:
+        if not recorded.is_finite() or recorded != recalculated:
             raise LedgerError(f"atomic Risk Agent sizing mismatch: {field}")
-    for field in ("spec_version", "risk_config_hash", "fx_rate", "fx_timestamp"):
+    for field in ("symbol", "direction"):
+        if sizing.get(field) != getattr(authoritative, field):
+            raise LedgerError(f"atomic Risk Agent identity mismatch: {field}")
+    for field in (
+        "spec_version", "risk_config_hash", "fx_rate", "fx_timestamp", "rounding_mode",
+    ):
         if str(sizing.get(field, "")) != str(getattr(authoritative, field, "")):
             raise LedgerError(f"atomic Risk Agent snapshot mismatch: {field}")
-    if Decimal(str(payload.get("risk_usd", "0"))) != Decimal(str(authoritative.actual_risk)):
+    try:
+        recorded_risk = Decimal(str(payload.get("risk_usd", "0")))
+        authorized_risk = Decimal(str(authoritative.actual_risk))
+    except (InvalidOperation, TypeError, ValueError):
+        raise LedgerError("risk_usd is not auditable") from None
+    if not recorded_risk.is_finite() or recorded_risk != authorized_risk:
         raise LedgerError("risk_usd does not match atomic Risk Agent authorization")
