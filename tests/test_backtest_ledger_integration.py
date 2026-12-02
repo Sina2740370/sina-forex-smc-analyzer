@@ -336,3 +336,110 @@ def test_paper_and_backtest_match_same_market_input_through_stop_loss(
                 assert float(paper_event["payload"][field]) == pytest.approx(
                     float(backtest_event["payload"][field]), abs=1e-10
                 )
+
+
+def test_configured_execution_costs_match_between_paper_and_backtest(tmp_path, monkeypatch):
+    """Same explicit quote basis and cost schedule must settle identically."""
+    from types import SimpleNamespace
+
+    import engine.mas.paper as paper
+    from engine.mas.ledger import SQLiteLedger
+
+    start = pd.Timestamp("2026-01-05T00:00:00Z")
+    times = [start + pd.Timedelta(minutes=15 * i) for i in range(5)]
+    frame = pd.DataFrame({
+        "time": times,
+        "open": [1.1000, 1.1000, 1.1010, 1.1020, 1.1030],
+        "high": [1.1010, 1.1035, 1.1030, 1.1040, 1.1050],
+        "low": [1.0990, 1.1005, 1.1010, 1.1020, 1.1030],
+        "close": [1.1000, 1.1010, 1.1020, 1.1030, 1.1040],
+        "volume": [1, 1, 1, 1, 1],
+    })
+    data_dir = tmp_path / "cost-data"
+    data_dir.mkdir()
+    frame.to_csv(data_dir / "EURUSD_M15.csv", index=False)
+
+    def deterministic_signal(_df, _symbol, now, **_kwargs):
+        if pd.Timestamp(now) > start:
+            return SimpleNamespace(
+                signal="WAIT", cand={}, wait_reason="cost parity complete",
+                fingerprint=lambda: "cost-parity",
+                to_json=lambda **_kw: {"signal": "WAIT", "fingerprint": "cost-parity"},
+            )
+        close = float(_df.loc[_df["time"] <= now, "close"].iloc[-1])
+        candidate = {
+            "entry": close, "sl": close - 0.0007,
+            "tp1": close + 0.0010, "tp2": close + 0.0020, "rr": 2.0 / 0.7,
+        }
+        return SimpleNamespace(
+            signal="BUY", cand=candidate, final_score=80.0, confidence=75.0,
+            market_regime="range", session="London",
+            fingerprint=lambda: "cost-parity",
+            to_json=lambda **_kw: {"signal": "BUY", "fingerprint": "cost-parity"},
+        )
+
+    monkeypatch.setattr(backtest, "analyze_mas", deterministic_signal)
+    monkeypatch.setattr(paper, "analyze_mas", deterministic_signal)
+
+    cost_model = {
+        "version": "parity-cost-v1",
+        "price_basis": "MID",
+        "spread_pips": "1.0",
+        "commission_per_lot_per_side_usd": "3.5",
+        "slippage_pips_per_side": "0.2",
+        "swap_per_lot_per_rollover_usd": "0",
+        "rollover_timestamps_utc": [],
+    }
+    captured = {"paper": [], "backtest": []}
+    original_append_events = SQLiteLedger.append_events
+
+    def capture_append_events(self, events, **kwargs):
+        batch = list(events)
+        for event in batch:
+            account = event.get("account_id")
+            if account == "paper":
+                captured["paper"].append(dict(event))
+            elif account == "backtest:EURUSD":
+                captured["backtest"].append(dict(event))
+        return original_append_events(self, batch, **kwargs)
+
+    monkeypatch.setattr(SQLiteLedger, "append_events", capture_append_events)
+
+    paper_out = tmp_path / "paper-costs"
+    paper.run_paper(
+        str(data_dir), ["EURUSD"], out_dir=str(paper_out), feeds=None,
+        now=start.tz_localize(None), execution_cost_model=cost_model,
+    )
+    paper_result = paper.run_paper(
+        str(data_dir), ["EURUSD"], out_dir=str(paper_out), feeds=None,
+        now=(start + pd.Timedelta(hours=1)).tz_localize(None),
+        execution_cost_model=cost_model,
+    )
+    bt = backtest.backtest_mas(
+        frame, "EURUSD", start=start.isoformat(),
+        end=(start + pd.Timedelta(hours=1)).isoformat(), step_hours=1,
+        execution_cost_model=cost_model,
+    )
+
+    assert len(paper_result["closed_this_cycle"]) == 1
+    assert len(bt.trades) == 1
+    paper_trade = paper_result["closed_this_cycle"][0]
+    bt_trade = bt.trades[0]
+    assert bt_trade.entry == pytest.approx(paper_trade["entry"], abs=1e-12)
+    assert bt_trade.exit == pytest.approx(paper_trade["exit"], abs=1e-12)
+    assert bt_trade.pnl_usd == pytest.approx(paper_trade["pnl_usd"], abs=0.01)
+    assert bt.equity_end == pytest.approx(
+        _paper_state_for_test(paper_out)["equity"], abs=0.01
+    )
+
+    for account in ("paper", "backtest"):
+        closes = [event for event in captured[account]
+                  if event["event_type"] == "PositionClosed"]
+        assert len(closes) == 1
+        payload = closes[0]["payload"]
+        assert payload["execution_cost_model_version"] == "parity-cost-v1"
+        assert payload["price_basis"] == "MID"
+        assert Decimal(payload["commission"]) > 0
+        assert Decimal(payload["slippage"]) > 0
+        assert payload["swap"] == "0"
+        assert payload["execution_cost_status"] == "CONFIGURED_UNCERTIFIED_PROVIDER"
