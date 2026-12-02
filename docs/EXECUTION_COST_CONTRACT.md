@@ -1,8 +1,8 @@
 # Execution Cost and Price-Basis Contract
 
-Status: **Implemented versioned calculation core; not provider-certified and disabled by default.**
+Status: **Implemented in Paper and Backtest as an opt-in versioned model; not provider-certified and disabled by default.**
 
-The engine does not infer a broker, spread, commission, slippage, swap schedule, or OHLC price basis. The module engine/mas/execution_costs.py provides an immutable, explicit configuration contract. Paper and Backtest may only use a configured model when all fields below are supplied.
+The engine does not infer a broker, spread, commission, slippage, swap schedule, or OHLC price basis. The module engine/mas/execution_costs.py provides an immutable, explicit configuration contract. Both run_paper and backtest_mas accept execution_cost_model and persist the exact model snapshot on every opened position. Existing positions continue using their original snapshot at settlement; changing a later run's model does not rewrite their costs.
 
 ## Configuration
 
@@ -29,7 +29,8 @@ BUY entry uses Ask and BUY exit uses Bid. SELL entry uses Bid and SELL exit uses
 - Non-USD quote currencies fail closed until an independent, timestamped quote-to-USD conversion source exists. The existing exit-price proxy is not treated as certified.
 - Explicit rollover timestamps are required. No weekend, holiday, or triple-rollover rule is assumed.
 - A configured model is labeled CONFIGURED_UNCERTIFIED_PROVIDER: explicit user inputs do not certify that CSV data really has the declared price basis or that costs match a broker.
-- Default behavior remains the existing gross-only legacy simulation. Such results are not net-of-cost or broker-realistic.
+- Default behavior remains the existing gross-only legacy simulation. Close events are explicitly labeled LEGACY_GROSS_ONLY_UNCERTIFIED; such results are not net-of-cost or broker-realistic.
+- When configured, Paper and Backtest use the same entry-side conversion, exit-side OHLC transformation, commission, slippage, and explicit rollover schedule. Net settlement and risk-loss accounting subtract the recorded costs exactly once.
 
 ## Accounting
 
