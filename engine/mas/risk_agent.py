@@ -281,15 +281,31 @@ def validate_ledger_open_event(ledger, initial_balance: str, prior_events, openi
             raise LedgerError("existing open position has no valid symbol")
         per_symbol_open[symbol] = per_symbol_open.get(symbol, 0) + 1
 
-    equity = float(projection["equity"])
+    try:
+        equity_decimal = Decimal(str(projection["equity"]))
+        daily_loss_decimal = Decimal(str(projection["daily_loss_pct"]))
+        weekly_loss_decimal = Decimal(str(projection["weekly_loss_pct"]))
+        consecutive_losses = projection["consecutive_losses"]
+        risk_lock_active = projection["risk_lock_active"]
+    except (KeyError, InvalidOperation, TypeError, ValueError):
+        raise LedgerError("Ledger risk projection is incomplete or invalid") from None
+    if (not equity_decimal.is_finite() or equity_decimal <= 0
+            or not daily_loss_decimal.is_finite() or daily_loss_decimal < 0
+            or not weekly_loss_decimal.is_finite() or weekly_loss_decimal < 0):
+        raise LedgerError("Ledger equity and realized-loss projections must be finite and non-negative")
+    if (isinstance(consecutive_losses, bool) or not isinstance(consecutive_losses, int)
+            or consecutive_losses < 0 or not isinstance(risk_lock_active, bool)):
+        raise LedgerError("Ledger lock/loss-streak projection is invalid")
+
+    equity = float(equity_decimal)
     account = AccountState(
         equity=equity,
         open_trades=len(open_positions),
         open_risk_pct=open_risk_pct,
-        daily_loss_pct=float(projection["daily_loss_pct"]),
-        weekly_loss_pct=float(projection["weekly_loss_pct"]),
-        consecutive_losses=int(projection["consecutive_losses"]),
-        risk_lock_active=bool(projection["risk_lock_active"]),
+        daily_loss_pct=float(daily_loss_decimal),
+        weekly_loss_pct=float(weekly_loss_decimal),
+        consecutive_losses=consecutive_losses,
+        risk_lock_active=risk_lock_active,
         per_symbol_open=per_symbol_open,
         imminent_news_minutes=news_minutes,
     )
