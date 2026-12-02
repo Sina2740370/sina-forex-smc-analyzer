@@ -13,7 +13,7 @@ Pass an execution_cost_model mapping to Paper or Backtest:
 - spread_pips: full spread in pips (not half spread).
 - commission_per_lot_per_side_usd: USD per lot per side; round-turn cost is twice this value times lots.
 - slippage_pips_per_side: adverse slippage charged per side in pips. It is recorded as a separate monetary cost and is not also embedded in fill prices.
-- swap_per_lot_per_rollover_usd: signed USD amount per lot per explicitly supplied rollover instant. Negative values are credits.
+- swap_buy_per_lot_per_rollover_usd and swap_sell_per_lot_per_rollover_usd: separate signed USD amounts per lot per explicitly supplied rollover instant. Negative values are credits.
 - rollover_timestamps_utc: explicit timezone-aware ISO-8601 timestamps. No weekday or triple-swap convention is inferred.
 - account_currency: currently USD only.
 
