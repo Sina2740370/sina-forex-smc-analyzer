@@ -18,12 +18,14 @@ import json
 import os
 from datetime import timedelta
 from dataclasses import asdict
+from decimal import Decimal
 
 import pandas as pd
 
 from .aggregator import analyze_mas
 from .backtest import _advance_position
 from .contracts import BUY
+from .execution_costs import ExecutionCostModel
 from .ledger import SQLiteLedger
 from .portfolio import _csv_path
 from .risk_agent import AccountState, RISK_RULES, evaluate_risk, validate_ledger_open_event
@@ -75,8 +77,16 @@ def _read_legacy_closed_trades(journal_path: str) -> list[dict]:
 
 def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
               equity: float | None = None, feeds=None, now: pd.Timestamp | None = None,
-              min_gap_hours: float = 1.0) -> dict:
+              min_gap_hours: float = 1.0,
+              execution_cost_model: dict | None = None) -> dict:
     """Run one Paper cycle; SQLite Ledger is the financial source of truth."""
+    cost_model = (
+        ExecutionCostModel.from_mapping(execution_cost_model)
+        if execution_cost_model is not None else None
+    )
+    if cost_model is not None:
+        for configured_symbol in symbols:
+            cost_model.validate_symbol(configured_symbol)
     os.makedirs(out_dir, exist_ok=True)
     state_p = os.path.join(out_dir, "state.json")
     journal_p = os.path.join(out_dir, "journal.jsonl")
@@ -313,42 +323,64 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         if symbol not in t_now:
             continue
         frame, spec = dfs[symbol], spec_of[symbol]
+        position_cost_model = (
+            ExecutionCostModel.from_mapping(position["execution_cost_model"])
+            if position.get("execution_cost_model") else None
+        )
+        exit_frame = (
+            position_cost_model.exit_side_frame(frame, symbol, position["direction"])
+            if position_cost_model is not None else frame
+        )
         working = {**position,
-                   "last_idx": int(frame["time"].searchsorted(pd.Timestamp(position["entry_time"])))}
-        outcome = _advance_position(working, frame, frame["time"].to_numpy(),
+                   "last_idx": int(exit_frame["time"].searchsorted(pd.Timestamp(position["entry_time"])))}
+        outcome = _advance_position(working, exit_frame, exit_frame["time"].to_numpy(),
                                     t_now[symbol], spec)
         if outcome is None:
             continue
         exit_price, exit_time, _idx, was_loss = outcome
-        pnl = realized_pnl_usd(
+        gross_pnl = realized_pnl_usd(
             symbol, position["entry"], exit_price, position["direction"], position["lots"]
         )
         trade_id = position["trade_id"]
         exit_ts = pd.Timestamp(exit_time).isoformat()
-        loss_delta = max(0.0, -pnl) / max(equity_cursor, 1e-9) * 100.0
+        costs = (
+            position_cost_model.close_costs(
+                symbol, position["direction"], position["lots"],
+                position["entry_time"], exit_ts,
+            )
+            if position_cost_model is not None else {
+                "commission": "0", "slippage": "0", "swap": "0",
+                "execution_cost_status": "LEGACY_GROSS_ONLY_UNCERTIFIED",
+            }
+        )
+        net_pnl = (
+            Decimal(str(gross_pnl)) - Decimal(costs["commission"])
+            - Decimal(costs["slippage"]) - Decimal(costs["swap"])
+        )
+        loss_delta = max(0.0, -float(net_pnl)) / max(equity_cursor, 1e-9) * 100.0
+        close_payload = {
+            "lots_closed": str(position["lots"]),
+            "pnl_gross": str(gross_pnl),
+            **costs,
+            "daily_loss_pct_delta": str(loss_delta),
+            "weekly_loss_pct_delta": str(loss_delta),
+            "consecutive_loss_stop": RISK_RULES["consecutive_losses_stop"],
+            "exit_price": str(exit_price),
+            "exit_time": exit_ts,
+            "outcome": "SL" if was_loss else "TP",
+        }
         close_events.append({
             "account_id": account_id,
             "trade_id": trade_id,
             "event_type": "PositionClosed",
             "idempotency_key": f"paper-close:{trade_id}:{exit_ts}",
             "occurred_at": exit_ts,
-            "payload": {
-                "lots_closed": str(position["lots"]),
-                "pnl_gross": str(pnl),
-                "commission": "0",
-                "slippage": "0",
-                "swap": "0",
-                "daily_loss_pct_delta": str(loss_delta),
-                "weekly_loss_pct_delta": str(loss_delta),
-                "consecutive_loss_stop": RISK_RULES["consecutive_losses_stop"],
-                "exit_price": str(exit_price),
-                "exit_time": exit_ts,
-                "outcome": "SL" if was_loss else "TP",
-            },
+            "payload": close_payload,
         })
         closed.append({**position, "exit": exit_price, "exit_time": exit_ts,
-                       "pnl_usd": round(pnl, 2), "outcome": "SL" if was_loss else "TP"})
-        equity_cursor += pnl
+                       "pnl_gross": round(gross_pnl, 2),
+                       "pnl_usd": round(float(net_pnl), 2), "outcome": "SL" if was_loss else "TP"})
+        equity_cursor += float(net_pnl)
 
     if close_events:
         ledger.append_events(close_events)
@@ -375,7 +407,10 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         if last_run and (t_now[symbol] - pd.Timestamp(last_run)) < pd.Timedelta(hours=min_gap_hours):
             results[symbol] = {"skipped": "فاصله کم از اجرای قبلی"}
             continue
-        signal = analyze_mas(dfs[symbol], symbol, t_now[symbol], acct=acct, feeds=feeds)
+        signal = analyze_mas(
+            dfs[symbol], symbol, t_now[symbol], acct=acct, feeds=feeds,
+            spread_price=float(cost_model.spread_price(symbol)) if cost_model else None,
+        )
         results[symbol] = signal.to_json(include_reports=False)
         if signal.signal not in ("BUY", "SELL") or not signal.cand or symbol in acct.per_symbol_open:
             continue
@@ -385,11 +420,30 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
             continue
         row = dfs[symbol].iloc[index]
         spec = spec_of[symbol]
-        direction_sign = 1 if signal.signal == BUY else -1
-        fill_price = float(row["close"]) + direction_sign * spec.spread_price()
+        if cost_model is not None:
+            entry_reference = str(row["close"])
+            fill_price = float(cost_model.executable_price(
+                symbol, signal.signal, "ENTRY", entry_reference
+            ))
+            exit_sl = float(cost_model.executable_price(
+                symbol, signal.signal, "EXIT", signal.cand["sl"]
+            ))
+            exit_tp1 = float(cost_model.executable_price(
+                symbol, signal.signal, "EXIT", signal.cand["tp1"]
+            ))
+            exit_tp2 = float(cost_model.executable_price(
+                symbol, signal.signal, "EXIT", signal.cand["tp2"]
+            ))
+        else:
+            direction_sign = 1 if signal.signal == BUY else -1
+            fill_price = float(row["close"]) + direction_sign * spec.spread_price()
+            entry_reference = str(row["close"])
+            exit_sl, exit_tp1, exit_tp2 = (
+                float(signal.cand["sl"]), float(signal.cand["tp1"]), float(signal.cand["tp2"])
+            )
         execution_verdict = evaluate_risk(
-            symbol, signal.signal, fill_price, float(signal.cand["sl"]),
-            float(signal.cand["tp2"]), fill_price, acct=acct,
+            symbol, signal.signal, fill_price, exit_sl,
+            exit_tp2, fill_price, acct=acct,
             fx_timestamp=t_now[symbol].isoformat(),
         )
         if not execution_verdict.approved or execution_verdict.sizing_result is None:
@@ -413,9 +467,11 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
             "direction": signal.signal,
             "entry_time": t_now[symbol].isoformat(),
             "entry": fill_price,
-            "sl": float(signal.cand["sl"]),
-            "tp1": float(signal.cand["tp1"]),
-            "tp2": float(signal.cand["tp2"]),
+            "sl": exit_sl,
+            "tp1": exit_tp1,
+            "tp2": exit_tp2,
+            "entry_reference_price": entry_reference,
+            "execution_cost_model": cost_model.to_dict() if cost_model else None,
             "rr": float(signal.cand["rr"]),
             "lots": execution_verdict.lots,
             "risk_usd": execution_verdict.risk_amount,
@@ -457,6 +513,8 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
                 "regime": opened["regime"],
                 "session": opened["session"],
                 "sizing_result": opened["sizing_result"],
+                "entry_reference_price": opened["entry_reference_price"],
+                "execution_cost_model": opened["execution_cost_model"],
                 "risk_context": {
                     "imminent_news_minutes": float(acct.imminent_news_minutes),
                     "size_factor": 1.0,
