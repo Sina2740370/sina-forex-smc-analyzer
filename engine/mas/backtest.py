@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 import hashlib
 from datetime import timedelta
+from decimal import Decimal
 
 import pandas as pd
 
