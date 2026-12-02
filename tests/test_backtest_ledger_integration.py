@@ -413,10 +413,15 @@ def test_configured_execution_costs_match_between_paper_and_backtest(tmp_path, m
         str(data_dir), ["EURUSD"], out_dir=str(paper_out), feeds=None,
         now=start.tz_localize(None), execution_cost_model=cost_model,
     )
+    later_cost_model = {
+        **cost_model,
+        "version": "parity-cost-v2",
+        "commission_per_lot_per_side_usd": "99.0",
+    }
     paper_result = paper.run_paper(
         str(data_dir), ["EURUSD"], out_dir=str(paper_out), feeds=None,
         now=(start + pd.Timedelta(hours=1)).tz_localize(None),
-        execution_cost_model=cost_model,
+        execution_cost_model=later_cost_model,
     )
     bt = backtest.backtest_mas(
         frame, "EURUSD", start=start.isoformat(),
