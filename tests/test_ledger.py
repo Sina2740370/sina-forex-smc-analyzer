@@ -701,6 +701,44 @@ def test_partial_closes_count_once_using_aggregate_trade_result(tmp_path):
     assert state["realized_pnl"] == "10"
 
 
+
+def test_partial_close_projection_returns_one_aggregated_trade_row(tmp_path):
+    ledger = SQLiteLedger(tmp_path / "partial-close-aggregate.db")
+    account = "paper-account"
+    ledger.append_event({
+        "account_id": account, "trade_id": "aggregate-trade",
+        "event_type": "PositionOpened", "idempotency_key": "aggregate:open",
+        "occurred_at": "2026-11-18T09:00:00+00:00",
+        "payload": {"symbol": "EURUSD", "direction": "BUY", "lots": "1",
+                    "entry_price": "1.1000"},
+    })
+    for event_type, key, time, lots, gross, commission in (
+        ("PositionPartiallyClosed", "aggregate:partial", "2026-11-18T10:00:00+00:00", "0.4", "12", "1"),
+        ("PositionPartiallyClosed", "aggregate:partial-2", "2026-11-18T10:30:00+00:00", "0.3", "-5", "0.5"),
+        ("PositionClosed", "aggregate:close", "2026-11-18T11:00:00+00:00", "0.3", "8", "0.5"),
+    ):
+        ledger.append_event({
+            "account_id": account, "trade_id": "aggregate-trade",
+            "event_type": event_type, "idempotency_key": key,
+            "occurred_at": time,
+            "payload": {"lots_closed": lots, "pnl_gross": gross,
+                        "commission": commission, "slippage": "0.1", "swap": "-0.2",
+                        "exit_price": "1.1010", "exit_time": time},
+        })
+
+    state = ledger.replay_account(account, "10000")
+    assert len(state["closed_trades"]) == 1
+    trade = state["closed_trades"][0]
+    assert trade["trade_id"] == "aggregate-trade"
+    assert Decimal(trade["lots"]) == Decimal("1.0")
+    assert Decimal(trade["pnl_gross"]) == Decimal("15")
+    assert Decimal(trade["commission"]) == Decimal("2.0")
+    assert Decimal(trade["slippage"]) == Decimal("0.3")
+    assert Decimal(trade["swap"]) == Decimal("-0.6")
+    assert Decimal(trade["pnl_usd"]) == Decimal("13.3")
+    assert trade["exit_time"] == "2026-11-18T11:00:00+00:00"
+
+
 def test_idempotent_retry_rejects_changed_financial_timestamp(tmp_path):
     ledger = SQLiteLedger(tmp_path / "ledger.db")
     ledger.append_event({
