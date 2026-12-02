@@ -834,6 +834,7 @@ class SQLiteLedger:
                     "sl": payload.get("sl"),
                     "tp2": payload.get("tp2"),
                     "entry_time": payload.get("entry_time") or event.occurred_at,
+                    "entry_reference_price": payload.get("entry_reference_price"),
                     "risk_usd": payload.get("risk_usd", "0"),
                     "risk_pct": payload.get("risk_pct", "0"),
                     "equity_at_entry": payload.get("equity_at_entry", "0"),
