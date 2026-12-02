@@ -567,6 +567,25 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
     os.replace(state_tmp, state_p)
 
     trades = _load_all_trades(journal_p)
+    cost_records = [*closed, *new_signals, *state["open_positions"]]
+    model_versions = {
+        record["execution_cost_model"]["version"]
+        for record in cost_records
+        if isinstance(record.get("execution_cost_model"), dict)
+    }
+    if cost_model is not None:
+        model_versions.add(cost_model.version)
+    has_legacy_cost_records = any(
+        not isinstance(record.get("execution_cost_model"), dict)
+        for record in cost_records
+    )
+    cost_status = (
+        "MIXED_CONFIGURED_AND_LEGACY_UNCERTIFIED"
+        if model_versions and has_legacy_cost_records
+        else "CONFIGURED_UNCERTIFIED_PROVIDER"
+        if model_versions
+        else "LEGACY_GROSS_ONLY_UNCERTIFIED"
+    )
     return {
         "cycle": state["runs"],
         "equity": round(state["equity"], 2),
@@ -574,6 +593,8 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
         "opened_this_cycle": new_signals,
         "open_positions": state["open_positions"],
         "results": results,
+        "execution_cost_model_versions": sorted(model_versions),
+        "execution_cost_status": cost_status,
         "attribution": attribution(trades, state["equity"]),
     }
 
