@@ -1,6 +1,6 @@
 # Ledger Event Schema Contract — PositionOpened / Sizing Authorization
 
-Status: design record only. This document does not change runtime behavior or the current event schema.
+Status: **Implemented runtime contract and engineering record on the ledger-hardening branch.** Schema-v2 PositionOpened validation, transactional lifecycle checks, Risk Agent reauthorization in Paper/Backtest producers, and replay validation are implemented. This is not a claim of broker/provider certification or authenticated human approval.
 
 ## Scope
 
@@ -10,18 +10,18 @@ The ledger is the accounting source of truth. A sizing snapshot is an authorizat
 
 ## Verified current behavior
 
-- `engine/mas/paper.py` and `engine/mas/backtest.py` call Risk Agent again at the simulated fill and serialize the approved `SizingResult` into `PositionOpened.payload.sizing_result`.
-- `engine/mas/ledger.py` stores the event payload as canonical JSON and copies `sizing_result` into the replayed open-position projection.
-- `SQLiteLedger._validate_input` currently validates the event envelope, JSON serialization, and positive schema version. It does not validate the nested sizing snapshot or compare it with the enclosing position fields.
-- Existing ledger tests intentionally construct legacy `PositionOpened` events without a sizing snapshot. Those events must remain replayable.
+- `engine/mas/paper.py` and `engine/mas/backtest.py` persist an approved `SizingResult`, risk context, equity snapshot, and optional execution-cost snapshot in each new schema-v2 opening event.
+- `SQLiteLedger` validates the event registry, schema allowlist, identity, decimal risk arithmetic, lot constraints, and complete position lifecycle at append and replay boundaries.
+- Production Paper/Backtest opening writes pass an atomic Risk Agent validator while the SQLite `BEGIN IMMEDIATE` transaction is held; it reconstructs the authoritative account prefix and reauthorizes the proposed opening.
+- Schema-v1 historical events remain replayable under the legacy compatibility policy. New schema-v2 openings without auditable risk reservations fail closed.
 
 ## Compatibility strategy
 
-1. Preserve schema-version-1 behavior for historical events: an absent `sizing_result` remains accepted and is explicitly classified as legacy/unverified.
-2. Introduce a new event schema version only when the validator and all Paper/Backtest producers are ready together.
-3. For the new version, require a complete, approved sizing snapshot. Do not silently synthesize missing authorization fields from the position payload.
-4. Validate at append time and again during replay. Append-time validation prevents new malformed events; replay validation detects invalid historical bytes or unsupported event versions.
-5. Do not rewrite existing append-only events. Any migration must be additive and retain original event identity, payload, and idempotency semantics.
+1. Preserve schema-version-1 replay compatibility for historical events and classify absent sizing authorization as legacy/unverified.
+2. Require complete, approved sizing snapshots for schema-v2 `PositionOpened` events. Missing authorization fields are never synthesized.
+3. Validate event identity, risk arithmetic, lot constraints, lifecycle transitions, and replay invariants at append time and during projection rebuild.
+4. Reauthorize Paper/Backtest openings against the transaction's authoritative prior-event snapshot before commit.
+5. Do not rewrite existing append-only events. Migrations remain additive and preserve original event identity, payload, and idempotency semantics.
 
 ## Required invariants for a versioned sizing snapshot
 
@@ -51,7 +51,7 @@ Do not promote these fields to a certified FX quote. A future FX quote contract 
 
 Do not add a freshness rejection gate until the source and policy are defined and tested against supported symbols.
 
-## Required tests before implementation is accepted
+## Implemented regression coverage and remaining certification
 
 - Valid Paper and Backtest snapshots pass and survive close/reopen/replay unchanged.
 - Missing snapshot remains accepted only for the explicitly supported legacy event version.
@@ -71,7 +71,7 @@ Do not add a freshness rejection gate until the source and policy are defined an
 
 ## Exit criteria
 
-Implementation is eligible for review only after the versioned contract, legacy policy, append/replay validators, negative tests, and exact-head CI evidence are all present. Independent review and all other PR #49 acceptance gates remain mandatory.
+The branch has implementation and regression coverage for the versioned contract, legacy policy, append/replay validators, transactional Risk Agent reauthorization, concurrency reservation, migration recovery, and cost settlement. Exact-head CI is required after every subsequent commit. Independent review, provider-data validation, and all other PR #50 / PR #68 acceptance gates remain mandatory.
 
 ## Version-2 PositionOpened identity and validation order
 
@@ -108,7 +108,7 @@ Implemented on the ledger hardening branch:
 - Commission and slippage must be finite decimal strings greater than or equal to zero. Swap must be finite but may be positive or negative because rollover credits and debits are both possible.
 - These checks apply at append and replay boundaries. They do not introduce assumed costs or change Paper/Backtest producer values.
 
-Validation status: regression tests have been added for lifetime identity, same-batch rollback, idempotent retry, persisted-history rejection, negative/non-finite commission and slippage, and signed swap. They remain unexecuted until a CI run reports results for the exact branch head.
+Validation status: regression tests cover lifetime identity, same-batch rollback, idempotent retry, persisted-history rejection, negative/non-finite commission and slippage, and signed swap. Exact-head CI must be checked against the current branch head; earlier successful runs do not certify later commits.
 
 
 ## Pre-commit position lifecycle validation
