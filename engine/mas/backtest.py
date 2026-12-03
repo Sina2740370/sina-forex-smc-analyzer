@@ -129,22 +129,8 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
     sp = float(cost_model.spread_price(symbol)) if cost_model else (
         spec.spread_price() if spread_price is None else spread_price
     )
-    df = df15.dropna().drop_duplicates("time").sort_values("time").reset_index(drop=True)
-    t0 = pd.to_datetime(start, utc=True) if start else df["time"].iloc[0] + pd.Timedelta(days=250)
-    t1 = pd.to_datetime(end, utc=True) if end else df["time"].iloc[-1]
-    if t0 >= t1:      # بازه خالی (مثلاً تاریخچه کوتاه‌تر از دوره گرم‌شدن)
-        return BTResult(symbol=symbol)
-
-    # The explicit end is a hard information boundary for every downstream
-    # operation, including forced TIME_EXIT settlement and top-down caches.
-    # Keep pre-start history for indicator warm-up, but never retain a candle
-    # whose timestamp is later than the requested end.
-    df = df.loc[df["time"] <= t1].reset_index(drop=True)
-    if df.empty or df["time"].iloc[-1] < t0:
-        return BTResult(symbol=symbol)
-
-    step = pd.Timedelta(hours=step_hours)
-
+    # Initialize result metadata before any early return so configured cost
+    # contracts remain visible even for empty data or an empty test window.
     res = BTResult(
         symbol=symbol,
         execution_cost_model_version=cost_model.version if cost_model else None,
@@ -153,6 +139,24 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
             else "LEGACY_GROSS_ONLY_UNCERTIFIED"
         ),
     )
+    df = df15.dropna().drop_duplicates("time").sort_values("time").reset_index(drop=True)
+    if df.empty:
+        return res
+    t0 = pd.to_datetime(start, utc=True) if start else df["time"].iloc[0] + pd.Timedelta(days=250)
+    t1 = pd.to_datetime(end, utc=True) if end else df["time"].iloc[-1]
+    if t0 >= t1:      # بازه خالی (مثلاً تاریخچه کوتاه‌تر از دوره گرم‌شدن)
+        return res
+
+    # The explicit end is a hard information boundary for every downstream
+    # operation, including forced TIME_EXIT settlement and top-down caches.
+    # Keep pre-start history for indicator warm-up, but never retain a candle
+    # whose timestamp is later than the requested end.
+    df = df.loc[df["time"] <= t1].reset_index(drop=True)
+    if df.empty or df["time"].iloc[-1] < t0:
+        return res
+
+    step = pd.Timedelta(hours=step_hours)
+
     equity = res.equity_start
     acct = AccountState(equity=equity, consecutive_losses=0)
     ledger = SQLiteLedger(":memory:")
