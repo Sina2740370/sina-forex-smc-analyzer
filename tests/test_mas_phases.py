@@ -177,3 +177,30 @@ def test_portfolio_uses_one_common_asof_timestamp_for_all_symbols(
     assert observed[0][1] == expected
     assert observed[1][1] == expected
     assert pd.Timestamp(result["analysis_point"]) == expected
+
+def test_empty_backtest_preserves_configured_execution_cost_metadata():
+    cost_model = {
+        "version": "empty-window-v1",
+        "price_basis": "MID",
+        "spread_pips": "1.0",
+        "commission_per_lot_per_side_usd": "3.5",
+        "slippage_pips_per_side": "0.2",
+        "swap_buy_per_lot_per_rollover_usd": "0",
+        "swap_sell_per_lot_per_rollover_usd": "0",
+        "rollover_timestamps_utc": [],
+    }
+    empty = pd.DataFrame(columns=["time", "open", "high", "low", "close"])
+    result = backtest_mas(empty, "EURUSD", execution_cost_model=cost_model)
+
+    assert result.n_points == 0
+    assert result.execution_cost_model_version == "empty-window-v1"
+    assert result.execution_cost_status == "CONFIGURED_UNCERTIFIED_PROVIDER"
+
+
+def test_empty_backtest_without_cost_model_is_explicitly_legacy():
+    empty = pd.DataFrame(columns=["time", "open", "high", "low", "close"])
+    result = backtest_mas(empty, "EURUSD")
+
+    assert result.n_points == 0
+    assert result.execution_cost_model_version is None
+    assert result.execution_cost_status == "LEGACY_GROSS_ONLY_UNCERTIFIED"
