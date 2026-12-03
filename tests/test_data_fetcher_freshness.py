@@ -71,3 +71,56 @@ def test_fetch_topdown_rejects_nat_m15_timestamp(monkeypatch):
 
     assert "error" in result
     assert "نامعتبر" in result["error"]
+
+def test_fx_market_elapsed_minutes_excludes_weekend_and_reopens_sunday():
+    start = pd.Timestamp("2026-11-20T21:45:00Z")  # Friday 16:45 New York
+    before_open = pd.Timestamp("2026-11-22T21:50:00Z")  # Sunday 16:50 New York
+    after_open = pd.Timestamp("2026-11-22T22:30:00Z")  # Sunday 17:30 New York
+
+    assert data_fetcher.fx_market_elapsed_minutes(start, before_open) == 15
+    assert data_fetcher.fx_market_elapsed_minutes(start, after_open) == 45
+
+
+def test_fx_market_elapsed_minutes_handles_new_york_dst_transition():
+    start = pd.Timestamp("2026-03-06T21:45:00Z")  # Friday 16:45 EST
+    end = pd.Timestamp("2026-03-08T21:30:00Z")    # Sunday 17:30 EDT
+
+    assert data_fetcher.fx_market_elapsed_minutes(start, end) == 45
+
+
+def test_fetch_topdown_accepts_friday_cache_before_sunday_fx_open(monkeypatch):
+    now = pd.Timestamp("2026-11-22T21:50:00Z")
+
+    def fake_fetch(_symbol, timeframe):
+        return _bars("2026-11-20T21:30:00Z")
+
+    monkeypatch.setattr(data_fetcher, "fetch_ohlcv", fake_fetch)
+    result = data_fetcher.fetch_topdown("EURUSD=X", now=now)
+
+    assert "error" not in result
+
+
+def test_fetch_topdown_rejects_friday_cache_after_monday_market_reopen(monkeypatch):
+    now = pd.Timestamp("2026-11-23T13:00:00Z")
+
+    def fake_fetch(_symbol, timeframe):
+        return _bars("2026-11-20T21:30:00Z")
+
+    monkeypatch.setattr(data_fetcher, "fetch_ohlcv", fake_fetch)
+    result = data_fetcher.fetch_topdown("EURUSD=X", now=now)
+
+    assert "error" in result
+    assert "زمان فعال بازار FX" in result["error"]
+
+
+def test_fetch_topdown_rejects_unclosed_m15_bar(monkeypatch):
+    now = pd.Timestamp("2026-11-16T11:55:00Z")
+
+    def fake_fetch(_symbol, timeframe):
+        return _bars("2026-11-16T11:45:00Z")
+
+    monkeypatch.setattr(data_fetcher, "fetch_ohlcv", fake_fetch)
+    result = data_fetcher.fetch_topdown("EURUSD=X", now=now)
+
+    assert "error" in result
+    assert "هنوز بسته نشده" in result["error"]
