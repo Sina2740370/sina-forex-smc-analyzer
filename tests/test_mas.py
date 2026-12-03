@@ -56,8 +56,8 @@ def test_risk_agent_rejects_low_rr_and_sizes_lots():
     assert not v.approved and any(g.gate == "R-RR" for g in v.gates)   # RR=1.5 < 2
     v2 = evaluate_risk("EURUSD", "BUY", entry=1.1000, sl=1.0990, tp2=1.1020, price=1.1000)
     assert v2.approved and v2.lots > 0
-    # ریاضی حجم: 1% از 10k = $100؛ ریسک 10 پیپ × $10/لات → 1 لات
-    assert abs(v2.lots - 1.0) < 0.01 and abs(v2.risk_amount - 100) < 1.0
+    # ریاضی حجم: 0.5% از 10k = $50؛ ریسک 10 پیپ × $10/لات → 0.5 لات
+    assert abs(v2.lots - 0.5) < 0.01 and abs(v2.risk_amount - 50) < 1.0
     v3 = evaluate_risk("EURUSD", "BUY", 1.1, 1.099, 1.102, 1.1,
                        acct=AccountState(equity=10_000, open_trades=3))
     assert not v3.approved and any(g.gate == "R-OPEN" for g in v3.gates)
@@ -118,3 +118,66 @@ def test_mas_walkforward_no_lookahead():
     s1 = analyze_mas(m, "EURUSD", t)
     s2 = analyze_mas(m.iloc[:i + 1].reset_index(drop=True), "EURUSD", t)
     assert s1.signal == s2.signal and abs(s1.final_score - s2.final_score) < 1e-9
+
+
+
+
+@pytest.mark.parametrize("account", [
+    AccountState(open_risk_pct=-0.01),
+    AccountState(daily_loss_pct=float("nan")),
+    AccountState(weekly_loss_pct=float("inf")),
+    AccountState(open_trades=-1),
+    AccountState(open_trades=True),
+    AccountState(consecutive_losses=-1),
+    AccountState(per_symbol_open={"EURUSD": -1}),
+    AccountState(per_symbol_open={"EURUSD": 2}, open_trades=1),
+    AccountState(imminent_news_minutes=float("nan")),
+    AccountState(imminent_news_minutes=float("inf")),
+    AccountState(imminent_news_minutes=-2),
+])
+def test_risk_agent_fails_closed_on_invalid_account_state(account):
+    verdict = evaluate_risk("EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000, acct=account)
+    assert not verdict.approved
+    assert verdict.lots == 0.0
+    assert verdict.risk_amount == 0.0
+    assert len(verdict.gates) == 1
+    assert verdict.gates[0].gate == "R-STATE"
+    assert verdict.gates[0].passed is False
+
+
+
+def test_risk_agent_halves_size_after_two_consecutive_losses():
+    baseline = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(consecutive_losses=0),
+    )
+    throttled = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(consecutive_losses=2),
+    )
+    assert baseline.approved and throttled.approved
+    assert throttled.risk_amount == pytest.approx(baseline.risk_amount * 0.5)
+    assert float(throttled.sizing_result.requested_risk) == pytest.approx(
+        float(baseline.sizing_result.requested_risk) * 0.5
+    )
+    stopped = evaluate_risk(
+        "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
+        acct=AccountState(consecutive_losses=3),
+    )
+    assert not stopped.approved
+    assert any(g.gate == "R-ADDTOLOSS" and not g.passed for g in stopped.gates)
+
+
+def test_risk_agent_accepts_explicit_unavailable_news_calendar():
+    account = AccountState(imminent_news_minutes=-1.0)
+    verdict = evaluate_risk("EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000, acct=account)
+    assert verdict.approved
+    news_gate = next(g for g in verdict.gates if g.gate == "R-NEWS")
+    assert news_gate.passed
+    assert "در دسترس نیست" in news_gate.detail
+
+
+def test_risk_agent_rejects_non_account_state_object():
+    verdict = evaluate_risk("EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000, acct=object())
+    assert not verdict.approved
+    assert verdict.gates[0].gate == "R-STATE"
