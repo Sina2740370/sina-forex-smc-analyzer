@@ -9,7 +9,8 @@ import time
 import json
 import os
 import threading
-from datetime import datetime
+from datetime import datetime, time as dt_time, timedelta, timezone
+from zoneinfo import ZoneInfo
 from typing import Optional
 
 import pandas as pd
@@ -207,6 +208,67 @@ def _resample_to_4h(df: pd.DataFrame) -> pd.DataFrame:
 
 
 # ============================================================
+#  زمان فعال بازار FX برای سنجش تازگی داده
+# ============================================================
+
+_FX_TZ = ZoneInfo("America/New_York")
+
+
+def _as_utc_datetime(value) -> datetime:
+    timestamp = pd.Timestamp(value)
+    if pd.isna(timestamp):
+        raise ValueError("timestamp is NaT")
+    if timestamp.tzinfo is None:
+        timestamp = timestamp.tz_localize("UTC")
+    else:
+        timestamp = timestamp.tz_convert("UTC")
+    return timestamp.to_pydatetime()
+
+
+def fx_market_elapsed_minutes(start, end) -> float:
+    """Elapsed FX trading minutes, excluding the weekly New York close.
+
+    Spot FX is treated as open Sunday 17:00 New York through Friday
+    17:00 New York. The IANA zone handles New York DST transitions.
+    Exchange/broker-specific holidays and intraday maintenance breaks are
+    intentionally not guessed; providers must supply those separately.
+    """
+    start_utc = _as_utc_datetime(start)
+    end_utc = _as_utc_datetime(end)
+    if end_utc < start_utc:
+        raise ValueError("end precedes start")
+    if end_utc == start_utc:
+        return 0.0
+
+    first_day = start_utc.astimezone(_FX_TZ).date()
+    last_day = end_utc.astimezone(_FX_TZ).date()
+    elapsed_seconds = 0.0
+    day = first_day
+    while day <= last_day:
+        weekday = day.weekday()
+        if weekday == 6:  # Sunday: opens at 17:00 New York
+            session_start = datetime.combine(day, dt_time(17, 0), tzinfo=_FX_TZ)
+            session_end = datetime.combine(day + timedelta(days=1), dt_time.min, tzinfo=_FX_TZ)
+        elif weekday <= 3:  # Monday through Thursday: continuous
+            session_start = datetime.combine(day, dt_time.min, tzinfo=_FX_TZ)
+            session_end = datetime.combine(day + timedelta(days=1), dt_time.min, tzinfo=_FX_TZ)
+        elif weekday == 4:  # Friday: closes at 17:00 New York
+            session_start = datetime.combine(day, dt_time.min, tzinfo=_FX_TZ)
+            session_end = datetime.combine(day, dt_time(17, 0), tzinfo=_FX_TZ)
+        else:  # Saturday: closed
+            session_start = session_end = None
+
+        if session_start is not None:
+            left = max(start_utc, session_start.astimezone(timezone.utc))
+            right = min(end_utc, session_end.astimezone(timezone.utc))
+            if right > left:
+                elapsed_seconds += (right - left).total_seconds()
+        day += timedelta(days=1)
+
+    return elapsed_seconds / 60.0
+
+
+# ============================================================
 #  دریافت 5 تایم‌فریم
 # ============================================================
 
@@ -243,12 +305,14 @@ def fetch_topdown(symbol: str, now=None) -> dict:
         else:
             last_open = last_open.tz_convert("UTC")
         last_close = last_open + pd.Timedelta(minutes=15)
-        age_minutes = (snapshot - last_close).total_seconds() / 60.0
+        if last_close > snapshot:
+            return {"error": "آخرین کندل 15m هنوز بسته نشده است"}
+        age_minutes = fx_market_elapsed_minutes(last_close, snapshot)
     except (KeyError, TypeError, ValueError, OverflowError) as exc:
         return {"error": f"زمان آخرین کندل 15m نامعتبر است: {exc}"}
 
     if age_minutes > 45:
-        return {"error": f"داده 15m کهنه است ({age_minutes:.0f} دقیقه از بسته‌شدن آخرین کندل گذشته)"}
+        return {"error": f"داده 15m کهنه است ({age_minutes:.0f} دقیقه زمان فعال بازار FX از بسته‌شدن آخرین کندل گذشته)"}
 
     return result
 
