@@ -157,8 +157,8 @@ def test_risk_agent_halves_size_after_two_consecutive_losses():
     )
     assert baseline.approved and throttled.approved
     assert throttled.risk_amount == pytest.approx(baseline.risk_amount * 0.5)
-    assert throttled.sizing_result.requested_risk == pytest.approx(
-        baseline.sizing_result.requested_risk * 0.5
+    assert float(throttled.sizing_result.requested_risk) == pytest.approx(
+        float(baseline.sizing_result.requested_risk) * 0.5
     )
     stopped = evaluate_risk(
         "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
