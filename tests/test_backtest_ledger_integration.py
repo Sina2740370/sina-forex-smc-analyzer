@@ -131,8 +131,8 @@ def test_paper_and_backtest_match_same_market_input_through_take_profit(
     captured_backtest_projection = {}
     original_replay = SQLiteLedger.replay_account
 
-    def capture_replay(self, account_id, initial_balance):
-        projection = original_replay(self, account_id, initial_balance)
+    def capture_replay(self, account_id, initial_balance, **kwargs):
+        projection = original_replay(self, account_id, initial_balance, **kwargs)
         if account_id == "backtest:EURUSD":
             captured_backtest_projection["value"] = projection
         return projection
@@ -285,8 +285,8 @@ def test_paper_and_backtest_match_same_market_input_through_stop_loss(
     captured_backtest_projection = {}
     original_replay = SQLiteLedger.replay_account
 
-    def capture_replay(self, account_id, initial_balance):
-        projection = original_replay(self, account_id, initial_balance)
+    def capture_replay(self, account_id, initial_balance, **kwargs):
+        projection = original_replay(self, account_id, initial_balance, **kwargs)
         if account_id == "backtest:EURUSD":
             captured_backtest_projection["value"] = projection
         return projection
@@ -454,7 +454,7 @@ def test_configured_execution_costs_match_between_paper_and_backtest(tmp_path, m
         assert payload["price_basis"] == "MID"
         assert Decimal(payload["commission"]) > 0
         assert Decimal(payload["slippage"]) > 0
-        assert payload["swap"] == "0"
+        assert Decimal(payload["swap"]) == Decimal("0")
         assert payload["execution_cost_status"] == "CONFIGURED_UNCERTIFIED_PROVIDER"
     assert float(close_payloads["paper"]["exit_price"]) == pytest.approx(
         float(close_payloads["backtest"]["exit_price"]), abs=1e-12
