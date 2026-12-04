@@ -177,7 +177,7 @@ def parse(text: str) -> Parsed:
         return Parsed("none")
     head, *rest = t.split(" ")
     cmd = head[1:].split("@")[0].lower()
-    if cmd in ("start", "help", "ping", "stats", "guard", "undo", "settings"):
+    if cmd in ("start", "help", "ping", "stats", "guard", "undo", "settings", "paper"):
         return Parsed("help" if cmd == "start" else cmd)
     if cmd == "size":
         return Parsed("size", parse_size(rest))
