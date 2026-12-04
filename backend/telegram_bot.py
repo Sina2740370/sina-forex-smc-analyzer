@@ -1,5 +1,5 @@
 """
-دستورهای تلگرام (webhook) برای ابزار معامله‌ی دستی: /size /log /stats /guard /last /undo /set
+دستورهای تلگرام (webhook) برای ابزار معامله‌ی دستی: /size /log /stats /paper /guard /last /undo /set
 
 طراحی:
 - webhook (نه polling): هم‌زمان‌شدن چند instance مشکل 409 نمی‌سازد و سرویس خوابیده با پیام بیدار می‌شود.
@@ -34,7 +34,8 @@ HELP = """🤖 <b>ابزار معامله‌ی دستی</b>
 <code>/log EURUSD buy 1.1000 1.0980 1.1040 برچسب</code>
 ثبت معامله‌ی بسته‌شده (ورود، SL اولیه، خروج)
 
-/stats آمار صادقانه · /guard نگهبان امروز
+/stats آمار صادقانه ژورنال · /paper نتایج دمو سیگنال‌ها در برابر بک‌تست
+/guard نگهبان امروز
 /last [n] آخرین معاملات · /undo حذف آخرین
 /settings · <code>/set balance 10000</code> | risk | lev | maxloss | maxtrades | consec
 
@@ -146,6 +147,44 @@ def _cmd_stats() -> str:
             f"🧭 {html.escape(s['verdict'])}")
 
 
+def _short_sym(sym: str) -> str:
+    return {"GC=F": "XAUUSD"}.get(sym, sym.replace("=X", ""))
+
+
+def paper_text(rep: dict) -> str:
+    """متن گزارش دمو (خالص؛ ورودی همان خروجی backend.paper_report.build_report)."""
+    n = rep.get("n", 0)
+    days = rep.get("days_running")
+    head = "📈 <b>دمو سیگنال‌ها در برابر بک‌تست</b>"
+    if days is not None:
+        head += f" ({days:g} از {rep.get('test_duration_days')} روز)"
+    if not n:
+        return (head + "\nهنوز سیگنالی بسته نشده.\n"
+                f"برای نتیجه‌ی معنادار حدود {rep.get('required_trades_for_ci')} معامله لازم است.")
+    o = rep["overall"]
+    lo, hi = o.get("expectancy_ci95") or (None, None)
+    ci = "نامشخص" if lo is None or hi is None else f"{lo:+.2f} تا {hi:+.2f}"
+    lines = [head,
+             f"{n} معامله · Win Rate {o['win_rate'] * 100:.1f}٪ (سربه‌سر {o['breakeven_win_rate'] * 100:.1f}٪)",
+             f"امید ریاضی: {_r(o['expectancy_r'])} · بازه ۹۵٪: {ci}",
+             f"Profit Factor: {o['profit_factor']:.2f} · مجموع: {_r(o['total_r'])} · بیشترین افت: {o['max_drawdown_r']:.2f}R",
+             f"\n🧭 مرجع بک‌تست ({_r(rep['baseline_e_r'])}): {html.escape(rep['comparison']['text'])}",
+             f"نسبت به صفر: {html.escape(rep['verdict_vs_zero'])}"]
+    per = rep.get("by_symbol") or []
+    if per:
+        lines.append("\n<b>به تفکیک نماد</b>")
+        for p in per:
+            flag = "" if p["reliable"] else " ⚠️ نمونه کم"
+            lines.append(f"{_short_sym(p['symbol'])}: {p['n']} معامله · {_r(p['expectancy_r'])}{flag}")
+    lines.append(f"\nبرای قضاوت قابل‌اعتماد حدود {rep.get('required_trades_for_ci')} معامله لازم است.")
+    return "\n".join(lines)
+
+
+def _cmd_paper() -> str:
+    from .paper_report import get_paper_report
+    return paper_text(get_paper_report())
+
+
 def _cmd_last(n: int) -> str:
     rows = js.list_trades(limit=n)
     if not rows:
@@ -190,6 +229,8 @@ def dispatch(text: str) -> Optional[str]:
         return _cmd_log(a)
     if c == "stats":
         return _cmd_stats()
+    if c == "paper":
+        return _cmd_paper()
     if c == "guard":
         return guard_text(js.compute_guard())
     if c == "last":

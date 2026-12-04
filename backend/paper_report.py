@@ -75,6 +75,25 @@ def rows_to_trades(rows: Iterable[dict], pip_sizes: dict) -> tuple:
     return trades, skipped
 
 
+def _finite_pair(pair) -> list:
+    """بازه‌ی اطمینان نامحدود (مثلاً n=1) در JSON خطا می‌دهد؛ به [None, None] تبدیل می‌شود."""
+    try:
+        lo, hi = pair
+        if math.isfinite(lo) and math.isfinite(hi):
+            return [lo, hi]
+    except (TypeError, ValueError):
+        pass
+    return [None, None]
+
+
+def _json_safe_summary(s: dict) -> dict:
+    out = dict(s)
+    for key in ("expectancy_ci95", "win_rate_ci95"):
+        if key in out:
+            out[key] = _finite_pair(out[key])
+    return out
+
+
 def required_trades(sd_r: float, half_width: float = TARGET_CI_HALF_WIDTH_R) -> int:
     """حداقل n تا نیم‌پهنای بازه‌ی اطمینان ۹۵٪ امید ریاضی ≤ half_width شود."""
     sd = sd_r if sd_r and math.isfinite(sd_r) and sd_r > 0 else FALLBACK_SD_R
@@ -149,7 +168,7 @@ def build_report(rows: Iterable[dict], pip_sizes: dict,
     sd = float(pd.Series(rs).std(ddof=1)) if len(rs) > 1 else FALLBACK_SD_R
     report.update({
         "n": s["n"],
-        "overall": s,
+        "overall": _json_safe_summary(s),
         "comparison": compare_to_baseline(s, baseline),
         "verdict_vs_zero": _verdict_vs_zero(s),
         "required_trades_for_ci": required_trades(sd if len(rs) >= 10 else FALLBACK_SD_R),
@@ -162,7 +181,7 @@ def build_report(rows: Iterable[dict], pip_sizes: dict,
             "symbol": sym,
             "n": sub["n"],
             "expectancy_r": sub["expectancy_r"],
-            "expectancy_ci95": sub["expectancy_ci95"],
+            "expectancy_ci95": _finite_pair(sub["expectancy_ci95"]),
             "win_rate": sub["win_rate"],
             "profit_factor": sub["profit_factor"],
             "total_r": sub["total_r"],
