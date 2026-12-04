@@ -383,7 +383,7 @@ def close_signal(signal_id, exit_price, pnl_pips, status):
 
 
 def get_stats_summary():
-    """آمار کلی: بر حسب R-multiple، EXPIRED تو مخرج، با دراودان"""
+    """آمار کلی: بر حسب R-multiple؛ EXPIRED با R واقعی (mark-to-market) و در مخرج؛ با دراودان"""
     with get_conn() as conn:
         cur = _execute(conn, """
             SELECT symbol, status, entry, sl, pnl_pips FROM signals
@@ -397,6 +397,7 @@ def get_stats_summary():
     wins = losses = expired = 0
     gross_r_win = gross_r_loss = 0.0
     total_pips = 0.0
+    expired_r = 0.0
     cum = peak = max_dd = 0.0
 
     for sym, status, entry, sl, pnl in rows:
@@ -407,15 +408,19 @@ def get_stats_summary():
 
         if status == "WIN":
             wins += 1
-            gross_r_win += max(r, 0.0)
-            total_pips += pnl
         elif status == "LOSS":
             losses += 1
-            gross_r_loss += abs(min(r, 0.0))
-            total_pips += pnl
         else:
+            # EXPIRED با قیمت بازار (mark-to-market) بسته شده؛ مثل بک‌تست با R واقعی
+            # حساب می‌شود (قبلاً R=0 فرض می‌شد و آمار از بک‌تست فاصله می‌گرفت).
             expired += 1
-            r = 0.0
+            expired_r += r
+
+        total_pips += pnl
+        if r > 0:
+            gross_r_win += r
+        elif r < 0:
+            gross_r_loss += -r
 
         cum += r
         peak = max(peak, cum)
@@ -442,13 +447,14 @@ def get_stats_summary():
         "max_drawdown_pct": round(max_dd * (LOT_RISK_PCT / 100), 4),
         "open_signals": open_count,
         "expired_signals": expired,
+        "expired_r": round(expired_r, 2),
     }
 
 
 def get_stats_by_symbol():
     """آمار تفکیکی هر نماد: تعداد، win rate، net R، net pips، میانگین R.
 
-    فقط WIN/LOSS در محاسبهٔ R و win_rate (EXPIRED جدا شمرده می‌شود ولی در مخرج win_rate نیست).
+    win_rate فقط روی WIN/LOSS؛ net_r و avg_r شامل EXPIRED با R واقعی (mark-to-market) است.
     """
     with get_conn() as conn:
         cur = _execute(conn, """
@@ -481,7 +487,11 @@ def get_stats_by_symbol():
             bucket["sum_r"] += r
             bucket["net_pips"] += pnl
         else:
+            # EXPIRED: R واقعی (mark-to-market) در net_r/avg_r؛ در win_rate نیست
             bucket["expired"] += 1
+            bucket["net_r"] += r
+            bucket["sum_r"] += r
+            bucket["net_pips"] += pnl
 
     result = []
     for sym, b in sorted(per.items()):
@@ -495,7 +505,7 @@ def get_stats_by_symbol():
             "win_rate": round(b["wins"] / closed, 4) if closed else 0.0,
             "net_r": round(b["net_r"], 2),
             "net_pips": round(b["net_pips"], 1),
-            "avg_r": round(b["sum_r"] / closed, 2) if closed else 0.0,
+            "avg_r": round(b["sum_r"] / (closed + b["expired"]), 2) if (closed + b["expired"]) else 0.0,
         })
     return result
 
