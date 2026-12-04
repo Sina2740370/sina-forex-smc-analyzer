@@ -312,6 +312,17 @@ def stats_by_symbol():
     return {"symbols": get_stats_by_symbol()}
 
 
+@app.get("/api/stats/paper-report")
+def paper_report():
+    """نتایج دمو لایو در برابر مرجع بک‌تست (R واقعی، بازه‌ی اطمینان، حجم نمونه‌ی لازم)."""
+    from .paper_report import get_paper_report
+    try:
+        return get_paper_report()
+    except Exception:
+        logger.exception("خطا در ساخت گزارش paper")
+        raise HTTPException(status_code=500, detail="Report failed")
+
+
 # ============================================================
 #  ابزار معامله‌ی دستی: ماشین‌حساب ریسک + ژورنال + نگهبان
 # ============================================================
