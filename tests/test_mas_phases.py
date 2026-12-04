@@ -60,6 +60,54 @@ def test_backtest_uses_symbol_spec_for_lots():
         assert abs(t.lots - round(expected_lots, 2)) < 0.02
 
 
+def test_backtest_applies_half_size_after_two_consecutive_losses(monkeypatch):
+    from types import SimpleNamespace
+    import engine.mas.backtest as backtest_module
+
+    times = pd.date_range("2026-01-05T00:00:00Z", periods=16, freq="15min")
+    frame = pd.DataFrame({
+        "time": times,
+        "open": 1.1000,
+        "high": 1.1010,
+        "low": 1.0980,
+        "close": 1.1000,
+        "volume": 1.0,
+    })
+
+    def fake_analysis(_frame, _symbol, _now, acct=None, **_kwargs):
+        if acct.consecutive_losses >= 3:
+            return SimpleNamespace(signal="WAIT", cand={}, wait_reason="loss streak")
+        return SimpleNamespace(
+            signal="BUY",
+            cand={"sl": 1.0990, "tp2": 1.1020},
+            final_score=70.0,
+            confidence=90.0,
+            market_regime="range",
+            session="London",
+        )
+
+    requested_budgets = []
+    original_sizing = backtest_module.size_lots_for_risk
+
+    def capture_budget(symbol, entry, sl, risk_usd, **kwargs):
+        requested_budgets.append(risk_usd)
+        return original_sizing(symbol, entry, sl, risk_usd, **kwargs)
+
+    monkeypatch.setattr(backtest_module, "analyze_mas", fake_analysis)
+    monkeypatch.setattr(backtest_module, "size_lots_for_risk", capture_budget)
+    backtest_module.backtest_mas(
+        frame,
+        "EURUSD",
+        start=str(times[0]),
+        end=str(times[-1]),
+        step_hours=1,
+        spread_price=0.0,
+    )
+
+    assert requested_budgets == [pytest.approx(100.0), pytest.approx(99.0),
+                                 pytest.approx(49.01)]
+
+
 # ------------------------------------------------------------- فاز ۴: پورتفوی
 def test_portfolio_multi_symbol_shared_risk(tmp_path, monkeypatch):
     # داده سینتتیک دو نماد با قیمت پایه متفاوت (GBPUSD و USDJPY)

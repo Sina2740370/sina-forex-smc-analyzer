@@ -8,7 +8,7 @@ from engine.mas.agents import (run_data_agent, run_liquidity_agent, run_regime_a
 from engine.mas.aggregator import analyze_mas
 from engine.mas.contracts import BUY, SELL, AgentReport, Reason, missing_report
 from engine.mas.debate import run_debate
-from engine.mas.risk_agent import AccountState, evaluate_risk
+from engine.mas.risk_agent import AccountState, evaluate_risk, risk_budget_usd
 from engine.mas.weights import WEIGHTS, get_weights
 from engine.data.providers import build_topdown
 
@@ -225,6 +225,9 @@ def test_risk_agent_rejects_invalid_account_state(account):
 
 
 def test_risk_agent_halves_size_after_two_losses_and_hard_stops_after_three():
+    assert risk_budget_usd(10_000, 1) == pytest.approx(100.0)
+    assert risk_budget_usd(10_000, 2) == pytest.approx(50.0)
+
     half = evaluate_risk(
         "EURUSD", "BUY", 1.1000, 1.0990, 1.1020, 1.1000,
         acct=AccountState(consecutive_losses=2),
@@ -240,3 +243,18 @@ def test_risk_agent_halves_size_after_two_losses_and_hard_stops_after_three():
     )
     assert not stopped.approved
     assert any(g.gate == "R-ADDTOLOSS" and not g.passed for g in stopped.gates)
+
+
+@pytest.mark.parametrize(
+    ("equity", "losses", "factor"),
+    [
+        (0, 0, 1.0),
+        (10_000, -1, 1.0),
+        (10_000, 0.5, 1.0),
+        (10_000, 0, 0.0),
+        (10_000, 0, float("inf")),
+    ],
+)
+def test_risk_budget_rejects_malformed_inputs(equity, losses, factor):
+    with pytest.raises(ValueError):
+        risk_budget_usd(equity, losses, factor)

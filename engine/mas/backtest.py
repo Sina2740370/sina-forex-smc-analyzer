@@ -19,7 +19,7 @@ import pandas as pd
 
 from .aggregator import analyze_mas
 from .contracts import BUY
-from .risk_agent import AccountState, RISK_RULES
+from .risk_agent import AccountState, RISK_RULES, risk_budget_usd
 from .symbols import get_spec, pip_value_usd, size_lots_for_risk
 
 
@@ -174,7 +174,7 @@ def backtest_mas(df15: pd.DataFrame, symbol: str,
         sl, tp2 = float(sig.cand["sl"]), float(sig.cand["tp2"])
         if not (0 < abs(entry - sl) and abs(tp2 - entry) > 0):
             continue
-        requested_risk_usd = equity * RISK_RULES["risk_per_trade_pct"] / 100.0
+        requested_risk_usd = risk_budget_usd(equity, acct.consecutive_losses)
         try:
             lots, risk_usd = size_lots_for_risk(symbol, entry, sl, requested_risk_usd)
         except (KeyError, ValueError, ArithmeticError):

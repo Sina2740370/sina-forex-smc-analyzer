@@ -78,6 +78,50 @@ def test_gap_skip_between_runs(env):
     assert r2["results"]["EURUSD"].get("skipped")     # بلافاصله بعد از اجرای قبلی
 
 
+def test_paper_preserves_half_size_after_two_consecutive_losses(env, monkeypatch):
+    from types import SimpleNamespace
+    import engine.mas.paper as paper
+
+    root, d, _df = env
+    out = root / "out-half-size"
+    out.mkdir()
+    (out / "state.json").write_text(json.dumps({
+        "equity": 10_000.0,
+        "consecutive_losses": 2,
+        "daily_loss_pct": 0.0,
+        "open_positions": [],
+        "runs": 0,
+    }), encoding="utf-8")
+
+    def fake_analysis(frame, *_args, **_kwargs):
+        entry = float(frame["close"].iloc[-1])
+        return SimpleNamespace(
+            signal="BUY",
+            cand={"sl": entry - 0.0010, "tp1": entry + 0.0010,
+                  "tp2": entry + 0.0020, "rr": 2.0},
+            final_score=70.0,
+            market_regime="range",
+            session="London",
+            to_json=lambda **_kwargs: {"signal": "BUY"},
+        )
+
+    monkeypatch.setattr(paper, "analyze_mas", fake_analysis)
+
+    requested_budgets = []
+    original_sizing = paper.size_lots_for_risk
+
+    def capture_budget(symbol, entry, sl, risk_usd, **kwargs):
+        requested_budgets.append(risk_usd)
+        return original_sizing(symbol, entry, sl, risk_usd, **kwargs)
+
+    monkeypatch.setattr(paper, "size_lots_for_risk", capture_budget)
+    result = run_paper(str(d), ["EURUSD"], out_dir=str(out), feeds=None)
+
+    assert requested_budgets == [pytest.approx(50.0)]
+    assert result["opened_this_cycle"][0]["lots"] < 0.5  # entry spread also consumes risk
+    assert result["opened_this_cycle"][0]["risk_usd"] <= 50.0
+
+
 def test_attribution_math():
     trades = [{"symbol": "A", "session": "London", "regime": "strong_trend", "pnl_usd": 50},
               {"symbol": "A", "session": "Asia", "regime": "range", "pnl_usd": -30},

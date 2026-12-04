@@ -22,7 +22,7 @@ from .aggregator import analyze_mas
 from .backtest import _advance_position
 from .contracts import BUY
 from .portfolio import _csv_path
-from .risk_agent import AccountState, RISK_RULES
+from .risk_agent import AccountState, RISK_RULES, risk_budget_usd
 from .symbols import get_spec, pip_value_usd, size_lots_for_risk
 
 
@@ -119,7 +119,9 @@ def run_paper(csv_dir: str, symbols: list, out_dir: str = "out_mas/paper",
             spec = spec_of[sym]
             d = 1 if sig.signal == BUY else -1
             entry = float(row["close"]) + d * spec.spread_price()
-            requested_risk_usd = state["equity"] * RISK_RULES["risk_per_trade_pct"] / 100.0
+            requested_risk_usd = risk_budget_usd(
+                state["equity"], state["consecutive_losses"]
+            )
             try:
                 lots, risk_usd = size_lots_for_risk(
                     sym, entry, float(sig.cand["sl"]), requested_risk_usd

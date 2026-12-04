@@ -5,6 +5,7 @@ A8 — ایجنت ریسک: حق وتوی مطلق. هر قاعده یک گیت 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import math
 
 from .contracts import GateResult
 
@@ -54,6 +55,36 @@ SYM_SPEC = {sym: {"pip": s.pip, "pip_value_quote_per_lot": s.pip_value_quote_per
                   "quote_is_usd": s.quote_is_usd} for sym, s in _SYM_SPECS.items()}
 
 
+def risk_budget_usd(equity: float, consecutive_losses: int,
+                    size_factor: float = 1.0) -> float:
+    """Return the shared per-trade USD budget for an account state.
+
+    After two consecutive losses, new trades are capped at half size. Paper,
+    Backtest, and the risk gate all use this function so execution adapters
+    cannot silently restore the full risk budget after approval.
+    """
+    if (isinstance(consecutive_losses, bool)
+            or not isinstance(consecutive_losses, int)
+            or consecutive_losses < 0):
+        raise ValueError("consecutive_losses must be a non-negative integer")
+    if isinstance(equity, bool) or isinstance(size_factor, bool):
+        raise ValueError("equity and size_factor must be numeric, not boolean")
+
+    try:
+        equity_n, size_factor_n = float(equity), float(size_factor)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("equity and size_factor must be finite numbers") from exc
+    if not math.isfinite(equity_n) or equity_n <= 0:
+        raise ValueError("equity must be finite and positive")
+    if not math.isfinite(size_factor_n) or not 0.1 <= size_factor_n <= 1.0:
+        raise ValueError("size_factor must be finite and between 0.1 and 1.0")
+
+    effective_factor = min(size_factor_n, 0.5) if (
+        consecutive_losses >= RISK_RULES["consecutive_losses_half"]
+    ) else size_factor_n
+    return equity_n * RISK_RULES["risk_per_trade_pct"] / 100.0 * effective_factor
+
+
 def _pip_value_usd(symbol: str, price: float) -> float:
     spec = SYM_SPEC[symbol]
     v = spec["pip_value_quote_per_lot"]
@@ -72,8 +103,6 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
         if not ok:
             rej.append(f"{name}: {detail}")
         return ok
-
-    import math
 
     account_numbers = (
         acct.equity, acct.open_risk_pct, acct.daily_loss_pct,
@@ -142,20 +171,14 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
         (tp2_n > entry_n) if direction == "BUY" else (tp2_n < entry_n)
     )
     rr = abs(tp2_n - entry_n) / risk_dist if risk_dist > 0 else 0.0
-    risk_usd_full = equity_n * RISK_RULES["risk_per_trade_pct"] / 100.0 if inputs_valid else 0.0
     lots, risk_amount = 0.0, 0.0
     pips = risk_dist / SYM_SPEC[symbol]["pip"] if symbol in SYM_SPEC else 0.0
     sizing_error = ""
-    # Two consecutive losses force a half-size ceiling; three losses are a
-    # hard stop and cannot be bypassed by passing a smaller size_factor.
-    effective_size_factor = (
-        min(size_factor_n, 0.5)
-        if safe_consecutive_losses >= RISK_RULES["consecutive_losses_half"]
-        else size_factor_n
-    )
     if inputs_valid and direction_valid and stop_valid and target_valid and symbol in SYM_SPEC:
         try:
-            requested_risk = risk_usd_full * max(0.1, effective_size_factor)
+            requested_risk = risk_budget_usd(
+                equity_n, safe_consecutive_losses, size_factor_n
+            )
             lots, risk_amount = size_lots_for_risk(symbol, entry_n, sl_n, requested_risk)
         except (KeyError, ValueError, ArithmeticError) as exc:
             sizing_error = str(exc)
