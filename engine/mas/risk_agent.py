@@ -112,6 +112,7 @@ def evaluate_risk(symbol: str, direction: str, entry: float, sl: float, tp2: flo
         account_numbers_finite and counters_valid and per_symbol_valid
         and equity_n > 0 and open_risk_n >= 0
         and daily_loss_n >= 0 and weekly_loss_n >= 0
+        and news_minutes_n >= -1.0
     )
     inputs_valid = (
         finite_inputs and account_valid
