@@ -66,3 +66,21 @@ def test_report_with_mixed_symbols_and_enough_trades():
 def test_required_trades_scales_with_variance():
     assert required_trades(1.0) < required_trades(1.5)
     assert required_trades(0) == required_trades(1.2)
+
+
+def test_equity_curve_and_monte_carlo():
+    import json
+    from backend.paper_report import equity_curve, monte_carlo_drawdown
+    rows = [_row("WIN" if i % 3 == 0 else "LOSS", 40.0 if i % 3 == 0 else -20.0, day=1 + i % 28)
+            for i in range(45)]
+    rep = build_report(rows, PIPS, baseline_er=0.25)
+    json.dumps(rep, allow_nan=False)
+    eq = rep["equity"]
+    assert len(eq) == 45 and eq[-1]["cum"] == round(sum(e["r"] for e in eq), 3)
+    assert [e["t"] for e in eq] == sorted(e["t"] for e in eq)
+    mc = rep["monte_carlo"]
+    assert mc["p95_dd_r"] >= mc["p50_dd_r"] >= 0
+    assert monte_carlo_drawdown([1.0, -1.0]) is None            # نمونه‌ی کم
+    assert monte_carlo_drawdown([0.5] * 40)["p95_dd_r"] == 0    # بدون ضرر، افت صفر
+    assert monte_carlo_drawdown([1, -1] * 20) == monte_carlo_drawdown([1, -1] * 20)  # قطعی
+    assert equity_curve([]) == []
