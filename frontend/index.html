@@ -745,13 +745,9 @@ async function apiFetch(path, ms = 45000) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), ms);
   const headers = {Accept: 'application/json'};
-  // هدر احراز هویت از tg-auth.js (کلید ادمین). اگر کلیدی نبود، بدون هدر می‌رویم
-  // و سرور 403 برمی‌گرداند که با همان مدیریت خطای موجود نمایش داده می‌شود.
-  try {
-    const auth = (window.TgAuth && typeof window.TgAuth.getAuthHeader === 'function')
-      ? await window.TgAuth.getAuthHeader() : '';
-    if (auth) headers['Authorization'] = auth;
-  } catch (e) {}
+  // احراز هویت را tg-auth.js روی fetch اضافه می‌کند: داخل تلگرام «Authorization: tma ...»
+  // و در مرورگر «X-Admin-Key». (قبلاً اینجا «Bearer <کلید>» ست می‌شد که سرور نمی‌شناسد
+  // و مانع افزودن هدر درست بود → 403.)
   try {
     const r = await fetch(API + path, {
       cache: 'no-store', headers, signal: ctrl.signal
@@ -1092,12 +1088,9 @@ async function api2(method, path, body, withKey, ms = 45000) {
   const headers = {Accept: 'application/json'};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (withKey) {
-    headers['X-Admin-Key'] = getKey();
-    try {
-      const auth = (window.TgAuth && typeof window.TgAuth.getAuthHeader === 'function')
-        ? await window.TgAuth.getAuthHeader() : '';
-      if (auth) headers['Authorization'] = auth;
-    } catch (e) {}
+    // فقط اگر کلید ذخیره شده؛ هدر خالی مانع احراز هویت تلگرام می‌شد
+    const k = getKey();
+    if (k) headers['X-Admin-Key'] = k;
   }
   try {
     const r = await fetch(API + path, {
