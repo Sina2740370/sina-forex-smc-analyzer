@@ -62,6 +62,11 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# httpx آدرس کامل درخواست‌ها را لاگ می‌کند و آدرس API تلگرام شامل توکن ربات است؛
+# برای جلوگیری از نشت توکن در لاگ‌ها (Render) سطحش را بالا می‌بریم.
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
 
@@ -253,6 +258,17 @@ def get_prices():
 def get_scan():
     last = get_last_scan()
     if not last:
+        # آخر هفته اسکنی انجام نمی‌شود؛ به‌جای «اولین اسکن در حال اجراست» (که تا
+        # بازگشایی بازار تمام نمی‌شود) وضعیت درست و زمان بازگشایی را برگردان.
+        from engine.tools.signal_gate import next_market_open
+        reopen = next_market_open(datetime.now(timezone.utc))
+        if reopen is not None:
+            return JSONResponse(
+                content={"status": "market_closed",
+                         "message": "بازار فارکس تعطیل است (آخر هفته)؛ اسکن با بازگشایی بازار شروع می‌شود",
+                         "reopens_at": reopen.isoformat()},
+                status_code=200,
+            )
         return JSONResponse(
             content={"status": "waiting", "message": "اولین اسکن در حال اجراست..."},
             status_code=200,
