@@ -54,6 +54,26 @@ def is_market_closed(now: datetime) -> bool:
     return False
 
 
+def next_market_open(now: datetime):
+    """زمان بازگشایی بازار (UTC) وقتی بسته است؛ در غیر این صورت None.
+
+    بازگشایی: یکشنبه ۱۸:۰۰ نیویورک (هم‌راستا با is_market_closed، با DST درست)."""
+    if not is_market_closed(now):
+        return None
+    from datetime import timedelta
+    t = now if now.tzinfo is not None else now.replace(tzinfo=timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/New_York")
+    except Exception:
+        tz = timezone.utc
+    ny = t.astimezone(tz)
+    days_to_sunday = (6 - ny.weekday()) % 7        # شنبه→۱، جمعه→۲، یکشنبه→۰
+    target = (ny + timedelta(days=days_to_sunday)).replace(
+        hour=18, minute=0, second=0, microsecond=0)
+    return target.astimezone(timezone.utc)
+
+
 def is_rollover_period(now: datetime) -> bool:
     """ساعات تسویه بازار فارکس و بازشدن شدید اسپرد: 17:00 نیویورک تا یک ساعت بعد.
 
