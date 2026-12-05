@@ -327,6 +327,87 @@ button,.mini-btn,.tab-btn{touch-action:manipulation}
   *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
 
+/* ==================== ADVANCED UI (v7) — same theme, richer components ==================== */
+.kpi-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:-8px 0 20px}
+.kpi{position:relative;overflow:hidden;padding:14px 16px;border:1px solid var(--border);border-radius:16px;background:linear-gradient(145deg,rgba(255,255,255,.025),rgba(255,255,255,.004)),var(--panel)}
+.kpi span{display:block;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.3px}
+.kpi strong{display:block;margin-top:4px;font-size:22px;font-weight:900;letter-spacing:-.6px;direction:ltr;text-align:right}
+.kpi small{display:block;margin-top:2px;color:var(--muted);font-size:10px}
+.kpi::after{content:"";position:absolute;inset:auto 0 0 0;height:2px;background:linear-gradient(90deg,transparent,var(--blue),transparent);opacity:.5}
+.kpi.good::after{background:linear-gradient(90deg,transparent,var(--green),transparent)}
+.kpi.bad::after{background:linear-gradient(90deg,transparent,var(--red),transparent)}
+.kpi.warn::after{background:linear-gradient(90deg,transparent,var(--orange),transparent)}
+
+#tab-validate.active{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px;align-items:start}
+#tab-validate>*{grid-column:1/-1;min-width:0}
+#tab-validate>.section-head{margin-bottom:0}
+@media (min-width:1000px){#tab-validate>.v-half{grid-column:span 6}}
+
+.vbanner{display:flex;align-items:flex-start;gap:14px;padding:16px 18px;border:1px solid var(--border);border-radius:18px;background:var(--panel)}
+.vbanner .vb-ico{flex:0 0 auto;width:40px;height:40px;display:grid;place-items:center;border-radius:12px;font-size:20px;background:var(--panel-2)}
+.vbanner strong{display:block;font-size:15px}
+.vbanner p{color:var(--text-soft);font-size:12px;margin-top:3px}
+.vbanner small{display:block;color:var(--muted);font-size:10px;margin-top:6px}
+.vbanner.insufficient{border-color:rgba(245,158,11,.45);background:linear-gradient(120deg,rgba(245,158,11,.07),transparent 60%),var(--panel)}
+.vbanner.consistent{border-color:rgba(96,165,250,.45);background:linear-gradient(120deg,rgba(96,165,250,.08),transparent 60%),var(--panel)}
+.vbanner.below_backtest{border-color:rgba(239,68,68,.5);background:linear-gradient(120deg,rgba(239,68,68,.08),transparent 60%),var(--panel)}
+.vbanner.above_backtest{border-color:rgba(34,197,94,.45);background:linear-gradient(120deg,rgba(34,197,94,.08),transparent 60%),var(--panel)}
+
+.vcard{background:var(--panel);border:1px solid var(--border);border-radius:18px;padding:18px}
+.vcard h3{font-size:15px;margin-bottom:4px}
+.vcard .sub{color:var(--muted);font-size:11px;margin-bottom:12px}
+.vsvg{display:block;width:100%;height:auto;direction:ltr}
+.vsvg text{font-family:Tahoma,Arial,sans-serif;fill:var(--muted);font-size:15px}
+.vsvg .t-strong{fill:var(--text-soft);font-weight:700}
+.meter{margin-top:10px}
+.meter-top{display:flex;justify-content:space-between;color:var(--text-soft);font-size:11px;margin-bottom:5px}
+.meter-bar{height:8px;border-radius:999px;background:var(--panel-2);border:1px solid var(--border);overflow:hidden}
+.meter-bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#1d4ed8,#60a5fa)}
+.meter-bar i.done{background:linear-gradient(90deg,#16a34a,#4ade80)}
+.mc-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.mc-cell{padding:12px;border-radius:12px;background:var(--panel-2);border:1px solid var(--border)}
+.mc-cell span{display:block;color:var(--muted);font-size:10px;margin-bottom:4px}
+.mc-cell strong{font-size:16px;direction:ltr;display:inline-block}
+.vtable{width:100%;border-collapse:collapse;font-size:12px}
+.vtable th{color:var(--muted);font-weight:700;font-size:10px;text-align:right;padding:8px 6px;border-bottom:1px solid var(--border)}
+.vtable td{padding:10px 6px;border-bottom:1px solid var(--border);color:var(--text-soft)}
+.vtable tr:last-child td{border-bottom:0}
+.vtable td.num{display:table-cell;font-weight:700;direction:ltr;text-align:right}
+.vtable td,.vtable th{white-space:nowrap}
+.vtable-wrap{overflow-x:auto}
+.vtag{display:inline-block;padding:2px 7px;border-radius:999px;font-size:9px;font-weight:800}
+.vtag.ok{background:rgba(34,197,94,.12);color:var(--green)}
+.vtag.low{background:rgba(245,158,11,.12);color:var(--orange)}
+.vnote{color:var(--muted);font-size:10px;margin-top:10px;line-height:1.7}
+
+.rr-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border-radius:999px;background:rgba(96,165,250,.12);color:var(--blue);font-size:10px;font-weight:800;margin-right:6px;direction:ltr}
+.act-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.act-btn{padding:10px;border:1px solid var(--border-light);border-radius:11px;background:var(--panel-2);color:var(--text-soft);font-size:12px;font-weight:700;cursor:pointer;transition:.2s ease}
+.act-btn:hover{color:#fff;border-color:#3b82f6;background:rgba(59,130,246,.14)}
+.act-btn.primary{background:linear-gradient(135deg,#1d4ed8,#2563eb);color:#fff;border-color:#3b82f6}
+.score-bar{height:5px;border-radius:999px;background:var(--panel-2);margin-top:10px;overflow:hidden;border:1px solid var(--border)}
+.score-bar i{display:block;height:100%;border-radius:999px;background:var(--muted)}
+.score-bar i.high{background:var(--green)}.score-bar i.medium{background:var(--orange)}.score-bar i.low{background:var(--red)}
+.hist-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:12px}
+.hist-summary div{padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--panel)}
+.hist-summary span{display:block;color:var(--muted);font-size:10px}
+.hist-summary strong{font-size:15px;direction:ltr;display:inline-block}
+.filters.sym{margin-top:-4px}
+.r-chip{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:999px;background:var(--panel-2);font-size:10px;font-weight:800;direction:ltr}
+.toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);padding:10px 16px;border-radius:12px;background:#0f172a;border:1px solid var(--border-light);color:var(--text);font-size:12px;opacity:0;pointer-events:none;transition:.25s ease;z-index:200}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+@media (max-width:760px){
+  .kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:-4px}
+  .kpi{padding:10px 12px}
+  .kpi strong{font-size:17px;margin-top:2px}
+  .kpi small{font-size:9px}
+  .hero{padding:14px!important;margin-bottom:12px}
+  .hero p,.hero-status{display:none}
+  .hero h1{font-size:24px}
+  .hist-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .mc-grid{grid-template-columns:1fr}
+}
+
 </style>
 </head>
 
@@ -366,10 +447,18 @@ button,.mini-btn,.tab-btn{touch-action:manipulation}
       <div class="hero-status">PAPER MODE · SAFE</div>
     </section>
 
+    <section class="kpi-strip" id="kpi-strip" aria-label="خلاصه وضعیت">
+      <div class="kpi" id="kpi-active"><span>سیگنال فعال اکنون</span><strong id="kpi-active-v">—</strong><small>از آخرین اسکن</small></div>
+      <div class="kpi" id="kpi-open"><span>معاملات باز</span><strong id="kpi-open-v">—</strong><small>در حال پیگیری</small></div>
+      <div class="kpi" id="kpi-closed"><span>معاملات بسته‌شده</span><strong id="kpi-closed-v">—</strong><small id="kpi-closed-s">برای قضاوت: —</small></div>
+      <div class="kpi" id="kpi-er"><span>امید ریاضی (R)</span><strong id="kpi-er-v">—</strong><small id="kpi-er-s">بازه‌ی اطمینان: —</small></div>
+    </section>
+
     <nav class="tabs">
       <button class="tab-btn active" data-tab="live" type="button">⚡ اسکن زنده</button>
       <button class="tab-btn" data-tab="signals" type="button">◈ سیگنال‌ها</button>
       <button class="tab-btn" data-tab="stats" type="button">▦ آمار عملکرد</button>
+      <button class="tab-btn" data-tab="validate" type="button">📈 اعتبارسنجی</button>
       <button class="tab-btn" data-tab="risk" type="button">🧮 ماشین‌حساب ریسک</button>
       <button class="tab-btn" data-tab="journal" type="button">📓 ژورنال من</button>
     </nav>
@@ -425,7 +514,7 @@ button,.mini-btn,.tab-btn{touch-action:manipulation}
         <div class="stat-card"><div class="stat-icon">PF</div><div class="stat-label">Profit Factor</div><div id="stat-pf" class="stat-value">—</div><div class="stat-sub">ضریب سودآوری (R)</div></div>
         <div class="stat-card"><div class="stat-icon">R</div><div class="stat-label">Total R</div><div id="stat-r" class="stat-value">—</div><div class="stat-sub">مجموع R</div></div>
         <div class="stat-card"><div class="stat-icon red">↓</div><div class="stat-label">Max Drawdown</div><div id="stat-dd" class="stat-value">—</div><div class="stat-sub">بیشینه افت (با ۱٪ ریسک)</div></div>
-        <div class="stat-card primary"><div class="stat-icon">🎲</div><div class="stat-label">Monte Carlo P95 DD</div><div id="stat-mc-dd" class="stat-value"><span class="num">8.5%</span></div><div class="stat-sub">دراودان احتمالی ۵۰۰ شبیه‌سازی</div></div>
+        <div class="stat-card primary"><div class="stat-icon">🎲</div><div class="stat-label">Monte Carlo P95 DD</div><div id="stat-mc-dd" class="stat-value"><span class="num">—</span></div><div class="stat-sub" id="stat-mc-sub">افت P95 (R) بوت‌استرپ؛ از ۳۰ معامله</div></div>
         <div class="stat-card"><div class="stat-icon">PIP</div><div class="stat-label">Total Pips</div><div id="stat-pips" class="stat-value">—</div><div class="stat-sub">مجموع پیپ</div></div>
         <div class="stat-card"><div class="stat-icon orange">◉</div><div class="stat-label">Open Signals</div><div id="stat-open" class="stat-value">—</div><div class="stat-sub">سیگنال‌های باز</div></div>
       </div>
@@ -468,6 +557,25 @@ button,.mini-btn,.tab-btn{touch-action:manipulation}
           </div>
         </div>
       </div>
+    </section>
+
+
+    <!-- VALIDATE -->
+    <section id="tab-validate" class="tab-panel">
+      <div class="section-head">
+        <div>
+          <div class="eyebrow">VALIDATION</div>
+          <h2>اعتبارسنجی دمو در برابر بک‌تست</h2>
+          <p>نتایج واقعی سیگنال‌ها با R واقعی (EXPIRED هم با قیمت بازار)؛ بدون ادعای سودآوری با نمونه‌ی کم</p>
+        </div>
+        <button class="mini-btn" type="button" onclick="loadValidate(true)">↻ بروزرسانی</button>
+      </div>
+      <div id="v-banner"></div>
+      <div id="v-ci" class="vcard v-half"></div>
+      <div id="v-progress" class="vcard v-half"></div>
+      <div id="v-equity" class="vcard"></div>
+      <div id="v-mc" class="vcard v-half"></div>
+      <div id="v-symbols" class="vcard v-half"></div>
     </section>
 
     <!-- RISK -->
@@ -550,6 +658,8 @@ button,.mini-btn,.tab-btn{touch-action:manipulation}
     </section>
   </main>
 
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
   <footer class="app-footer">
     <div class="footer-brand"><img class="footer-logo" src="/static/icon-192.png" width="28" height="28" alt=""><span>Sina Quant</span></div>
     <div class="footer-center">Smart Money · Price Action · Quant Analysis</div>
@@ -577,6 +687,9 @@ let currentTab = 'live';
 let priceTimer = null, scanTimer = null, waitTimer = null;
 let allSignals = [];
 let histFilter = 'ALL';
+let histSym = 'ALL';
+let lastLive = {};
+let paperCache = {t: 0, d: null};
 
 /* ============================ HELPERS ============================ */
 const $ = id => document.getElementById(id);
@@ -731,7 +844,7 @@ function renderSignalCard(s) {
         <span class="symbol-flag">${flag(sym)}</span>
         <div><strong>${esc(s.name || symName(sym))} ${hasSignal ? `<span class="grade-badge ${gradeCls}">ستاپ ${esc(grade)}</span>` : ''}</strong><span>${esc(sym)}</span></div>
       </div>
-      <div class="signal-direction ${state}">${STATE_FA[state]}</div>
+      <div class="signal-direction ${state}">${STATE_FA[state]}${hasSignal && rrOf(price, sl, tp) ? `<span class="rr-chip">RR ${rrOf(price, sl, tp).toFixed(1)}</span>` : ''}</div>
     </div>
 
     <div class="signal-main">
@@ -744,6 +857,7 @@ function renderSignalCard(s) {
         <small>امتیاز</small>
       </div>
     </div>
+    <div class="score-bar" title="قدرت امتیاز"><i class="${hasSignal ? scoreClass(score) : ''}" style="width:${Math.min(100, Math.round(Math.abs(Number(score) || 0) * 100))}%"></i></div>
 
     <div class="signal-data">
       <div class="data-cell"><span>روند HTF</span><strong>${esc(trendFa(s.htf_trend))}</strong></div>
@@ -755,6 +869,12 @@ function renderSignalCard(s) {
     <div class="targets">
       <div class="target-card stop"><span>حد ضرر (SL)</span><strong class="num">${fmtP(sl, sym)}</strong></div>
       <div class="target-card take"><span>حد سود (TP)</span><strong class="num">${fmtP(tp, sym)}</strong></div>
+    </div>` : ''}
+
+    ${hasSignal ? `
+    <div class="act-row">
+      <button class="act-btn" type="button" onclick="copySignal('${esc(sym)}')">📋 کپی برای MT5</button>
+      <button class="act-btn primary" type="button" onclick="sizeSignal('${esc(sym)}')">🧮 محاسبه حجم</button>
     </div>` : ''}
 
     ${reasons.length ? `
@@ -776,6 +896,7 @@ function renderLive(list) {
   const sorted = list.filter(Boolean).sort((a, b) =>
     rank(b) - rank(a) || Math.abs(Number(b.score) || 0) - Math.abs(Number(a.score) || 0));
 
+  lastLive = Object.fromEntries(sorted.map(s => [s.symbol, s]));
   const active = sorted.filter(s => rank(s) === 2).length;
   const blocked = sorted.filter(s => cardState(s) === 'blocked').length;
   const latest = sorted.reduce((m, s) => Math.max(m, parseTime(s.scanned_at) || 0), 0);
@@ -787,6 +908,7 @@ function renderLive(list) {
   }
   box.innerHTML = sorted.length ? sorted.map(renderSignalCard).join('')
     : emptyCard('نمادی برای نمایش نیست');
+  setKpi('kpi-active', String(active), active ? 'good' : '');
 }
 
 async function loadLive() {
@@ -826,6 +948,7 @@ function renderHistoryCard(s) {
   const pnl = s.pnl_pips;
   const hasPnl = pnl !== null && pnl !== undefined && Number.isFinite(Number(pnl));
 
+  const rr = rOfSignal(s);
   return `
   <article class="history-card">
     <div class="history-symbol">
@@ -839,22 +962,45 @@ function renderHistoryCard(s) {
       <strong class="num positive">${fmtP(s.tp, sym)}</strong>
     </div>
     ${hasPnl
-      ? `<div class="history-pnl">نتیجه<strong class="num ${Number(pnl) >= 0 ? 'positive' : 'negative'}">${fmtS(pnl, 1)} پیپ</strong></div>`
+      ? `<div class="history-pnl">نتیجه<strong class="num ${Number(pnl) >= 0 ? 'positive' : 'negative'}">${fmtS(pnl, 1)} پیپ${rr !== null ? `<span class="r-chip ${rr >= 0 ? 'positive' : 'negative'}">${fmtS(rr, 2)}R</span>` : ''}</strong></div>`
       : `<div class="history-score">امتیاز<strong class="num">${Number.isFinite(Number(s.score)) ? Number(s.score).toFixed(2) : '—'}</strong></div>`}
     <span class="history-status ${esc(status.toLowerCase())}">${STATUS_FA[status] || esc(status)}</span>
   </article>`;
 }
 
+function setSym(v) { histSym = v; renderHistory(); }
+
 function renderHistory() {
   const f = $('signals-filters'), list = $('signals-list');
+  const bySym = histSym === 'ALL' ? allSignals : allSignals.filter(s => s.symbol === histSym);
   if (f) {
-    f.innerHTML = FILTERS.map(([k, label]) => {
-      const n = k === 'ALL' ? allSignals.length : allSignals.filter(s => String(s.status).toUpperCase() === k).length;
+    const statusBtns = FILTERS.map(([k, label]) => {
+      const n = k === 'ALL' ? bySym.length : bySym.filter(s => String(s.status).toUpperCase() === k).length;
       return `<button class="mini-btn ${histFilter === k ? 'active' : ''}" type="button" onclick="setFilter('${k}')">${label} (${n})</button>`;
     }).join('');
+    const syms = [...new Set(allSignals.map(s => s.symbol).filter(Boolean))];
+    const symBtns = syms.length > 1
+      ? `<div class="filters sym"><button class="mini-btn ${histSym === 'ALL' ? 'active' : ''}" type="button" onclick="setSym('ALL')">همه نمادها</button>` +
+        syms.map(x => `<button class="mini-btn ${histSym === x ? 'active' : ''}" type="button" onclick="setSym('${esc(x)}')">${esc(symName(x))}</button>`).join('') + '</div>'
+      : '';
+    const closed = bySym.filter(s => ['WIN', 'LOSS', 'EXPIRED'].includes(String(s.status).toUpperCase()));
+    const rs = closed.map(rOfSignal).filter(v => v !== null);
+    const net = rs.reduce((a, b) => a + b, 0);
+    const wins = closed.filter(s => String(s.status).toUpperCase() === 'WIN').length;
+    const decided = closed.filter(s => ['WIN', 'LOSS'].includes(String(s.status).toUpperCase())).length;
+    const summary = `<div class="hist-summary">
+      <div><span>بسته‌شده</span><strong>${closed.length}</strong></div>
+      <div><span>مجموع R</span><strong class="${net >= 0 ? 'positive' : 'negative'}">${rs.length ? fmtS(net, 2) : '—'}</strong></div>
+      <div><span>Win Rate</span><strong>${decided ? (wins / decided * 100).toFixed(0) + '%' : '—'}</strong></div>
+      <div><span>میانگین R</span><strong>${rs.length ? fmtS(net / rs.length, 2) : '—'}</strong></div>
+    </div>`;
+    f.innerHTML = statusBtns;
+    f.classList.add('filters');
+    let extra = $('signals-extra');
+    if (!extra) { extra = document.createElement('div'); extra.id = 'signals-extra'; extra.style.gridColumn = '1/-1'; f.after(extra); }
+    extra.innerHTML = symBtns + summary;
   }
-  const rows = histFilter === 'ALL' ? allSignals
-    : allSignals.filter(s => String(s.status).toUpperCase() === histFilter);
+  const rows = (histFilter === 'ALL' ? bySym : bySym.filter(s => String(s.status).toUpperCase() === histFilter));
   list.innerHTML = rows.length ? rows.map(renderHistoryCard).join('')
     : emptyCard('سیگنالی ثبت نشده', 'وقتی شرایط ورود کامل بشه، سیگنال‌ها اینجا نمایش داده می‌شن.');
 }
@@ -915,6 +1061,7 @@ async function loadStats() {
       pill.textContent = s.ready_for_live ? 'CRITERIA MET' : 'IN TEST';
       pill.classList.toggle('wait', !s.ready_for_live);
     }
+    loadPaper().then(renderStatsMC).catch(() => {});
     setConnection(true, 'متصل');
   } catch (e) {
     console.error('Stats error:', e);
@@ -1159,6 +1306,7 @@ function switchTab(tab) {
   if (tab === 'live') loadLive();
   if (tab === 'signals') loadSignals();
   if (tab === 'stats') loadStats();
+  if (tab === 'validate') loadValidate();
   if (tab === 'journal') loadJournal();
 }
 
@@ -1170,6 +1318,8 @@ async function refreshAll() {
     if (currentTab === 'live') jobs.push(loadLive());
     if (currentTab === 'signals') jobs.push(loadSignals());
     if (currentTab === 'stats') jobs.push(loadStats());
+    if (currentTab === 'validate') jobs.push(loadValidate(true));
+    loadKpis();
     if (currentTab === 'journal') jobs.push(loadJournal());
     await Promise.all(jobs);
   } finally {
@@ -1202,6 +1352,7 @@ document.addEventListener('visibilitychange', () => {
 async function init() {
   setConnection(false, 'در حال اتصال...');
   await Promise.all([loadPrices(), loadLive()]);
+  loadKpis();
   startTimers();
 }
 
@@ -1210,6 +1361,253 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js', {scope: './'})
       .catch(err => console.warn('Service Worker error:', err));
   });
+}
+
+
+/* ============================ ADVANCED: helpers ============================ */
+const PIP = {'USDJPY=X':0.01,'EURJPY=X':0.01,'GBPJPY=X':0.01,'GC=F':0.1};
+const pipOf = sym => PIP[sym] || 0.0001;
+const mt5Sym = s => s === 'GC=F' ? 'XAUUSD' : String(s || '').replace('=X', '');
+
+function rrOf(entry, sl, tp) {
+  const e = Number(entry), a = Number(sl), b = Number(tp);
+  if (![e, a, b].every(Number.isFinite) || e === a) return null;
+  const v = Math.abs(b - e) / Math.abs(e - a);
+  return Number.isFinite(v) ? v : null;
+}
+
+function rOfSignal(s) {
+  const pnl = Number(s.pnl_pips), e = Number(s.entry), sl = Number(s.sl);
+  if (!['WIN', 'LOSS', 'EXPIRED'].includes(String(s.status).toUpperCase())) return null;
+  if (![pnl, e, sl].every(Number.isFinite)) return null;
+  const risk = Math.abs(e - sl) / pipOf(s.symbol);
+  return risk > 0 ? pnl / risk : null;
+}
+
+let toastTimer = null;
+function toast(msg) {
+  const t = $('toast'); if (!t) return;
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+function copyText(txt) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    return navigator.clipboard.writeText(txt).then(() => true).catch(() => false);
+  }
+  try {
+    const ta = document.createElement('textarea'); ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select(); const ok = document.execCommand('copy'); ta.remove();
+    return Promise.resolve(ok);
+  } catch (e) { return Promise.resolve(false); }
+}
+
+function sigParts(sym) {
+  const s = lastLive[sym]; if (!s) return null;
+  const dir = String(s.direction || '').toUpperCase();
+  return {s, dir, price: s.current_price ?? s.price ?? s.entry, sl: s.suggested_sl ?? s.sl, tp: s.suggested_tp ?? s.tp};
+}
+
+function copySignal(sym) {
+  const p = sigParts(sym); if (!p) return;
+  const rr = rrOf(p.price, p.sl, p.tp);
+  const txt = `${p.dir} ${mt5Sym(sym)}\nEntry ≈ ${fmtP(p.price, sym)}\nSL ${fmtP(p.sl, sym)}\nTP ${fmtP(p.tp, sym)}${rr ? `\nRR ${rr.toFixed(1)}` : ''}`;
+  copyText(txt).then(ok => toast(ok ? 'کپی شد ✓' : 'کپی انجام نشد'));
+}
+
+function sizeSignal(sym) {
+  const p = sigParts(sym); if (!p) return;
+  const sel = $('rk-symbol'), name = mt5Sym(sym);
+  if (sel && [...sel.options].some(o => o.value === name || o.text === name)) sel.value = name;
+  $('rk-entry').value = fmtP(p.price, sym); $('rk-sl').value = fmtP(p.sl, sym); $('rk-tp').value = fmtP(p.tp, sym);
+  switchTab('risk');
+  window.scrollTo({top: 0, behavior: 'smooth'});
+  if ($('rk-balance').value && $('rk-pct').value) calcRisk();
+  else toast('موجودی و ریسک٪ را وارد کن');
+}
+
+function setKpi(id, value, cls, sub) {
+  const box = $(id); if (!box) return;
+  const v = $(id + '-v'); if (v) v.textContent = value;
+  if (sub !== undefined && $(id + '-s')) $(id + '-s').textContent = sub;
+  box.classList.remove('good', 'bad', 'warn');
+  if (cls) box.classList.add(cls);
+}
+
+/* ============================ ADVANCED: paper report ============================ */
+async function loadPaper(force = false) {
+  if (!force && paperCache.d && Date.now() - paperCache.t < 20000) return paperCache.d;
+  const d = await apiFetch('/api/stats/paper-report');
+  paperCache = {t: Date.now(), d};
+  return d;
+}
+
+async function loadKpis() {
+  try {
+    const [st, rep] = await Promise.all([apiFetch('/api/stats').catch(() => null), loadPaper().catch(() => null)]);
+    if (st) setKpi('kpi-open', String(st.open_signals ?? 0), '');
+    if (rep) {
+      const need = rep.required_trades_for_ci;
+      setKpi('kpi-closed', String(rep.n || 0), (rep.n || 0) >= rep.min_trades_reliable ? 'good' : 'warn', `برای قضاوت: ${need ?? '—'}`);
+      const o = rep.overall || {};
+      const ci = o.expectancy_ci95 || [null, null];
+      const okCi = ci[0] !== null && ci[1] !== null;
+      const er = rep.n ? fmtS(o.expectancy_r, 2) + 'R' : '—';
+      const cls = rep.n >= rep.min_trades_reliable ? (okCi && ci[0] > 0 ? 'good' : (okCi && ci[1] < 0 ? 'bad' : 'warn')) : 'warn';
+      setKpi('kpi-er', er, rep.n ? cls : '', okCi ? `بازه: ${fmtS(ci[0], 2)} تا ${fmtS(ci[1], 2)}` : 'بازه‌ی اطمینان: نامشخص');
+    }
+  } catch (e) { console.warn('KPI error', e); }
+}
+
+function renderStatsMC(rep) {
+  const el = $('stat-mc-dd'), sub = $('stat-mc-sub'); if (!el) return;
+  const mc = rep && rep.monte_carlo;
+  if (mc) {
+    el.innerHTML = `<span class="num">${mc.p95_dd_r.toFixed(2)}R</span>`;
+    if (sub) sub.textContent = `افت P95 از ${mc.n_sims} بازنمونه‌ی معاملات واقعی (میانه ${mc.p50_dd_r.toFixed(2)}R)`;
+  } else {
+    el.innerHTML = '<span class="num">—</span>';
+    if (sub) sub.textContent = 'افت P95 (R) بوت‌استرپ؛ از ۳۰ معامله به بعد';
+  }
+}
+
+const VB = {
+  insufficient: ['⏳', 'داده کافی نیست'],
+  consistent: ['⚖️', 'سازگار با مرجع بک‌تست'],
+  below_backtest: ['⚠️', 'پایین‌تر از مرجع بک‌تست'],
+  above_backtest: ['✅', 'بالاتر از مرجع بک‌تست']
+};
+
+function ciGauge(rep) {
+  const o = rep.overall || {}, ci = o.expectancy_ci95 || [null, null], base = rep.baseline_e_r;
+  if (!rep.n || ci[0] === null || ci[1] === null) {
+    return `<h3>بازه‌ی اطمینان امید ریاضی</h3><div class="sub">با ۲ معامله‌ی بسته یا بیشتر نمایش داده می‌شود.</div>${emptyCard('هنوز بازه‌ای نیست')}`;
+  }
+  const lo = ci[0], hi = ci[1], pt = o.expectancy_r;
+  const min = Math.min(lo, 0, base) - 0.25, max = Math.max(hi, 0, base) + 0.25;
+  const W = 600, pad = 24, x = v => pad + (v - min) / (max - min) * (W - pad * 2);
+  const reliable = rep.n >= rep.min_trades_reliable;
+  const col = !reliable ? '#f59e0b' : (lo > 0 ? '#22c55e' : (hi < 0 ? '#ef4444' : '#60a5fa'));
+  return `<h3>بازه‌ی اطمینان ۹۵٪ امید ریاضی</h3>
+  <div class="sub">نوار = بازه‌ی محتمل E[R] واقعی · خط ممتد = صفر · خط‌چین = مرجع بک‌تست</div>
+  <svg class="vsvg" viewBox="0 0 ${W} 124" role="img" aria-label="بازه اطمینان">
+    <line x1="${pad}" y1="54" x2="${W - pad}" y2="54" stroke="#202936" stroke-width="2"/>
+    <rect x="${x(lo)}" y="40" width="${Math.max(2, x(hi) - x(lo))}" height="28" rx="14" fill="${col}" opacity=".28" stroke="${col}" stroke-width="1.5"/>
+    <line x1="${x(0)}" y1="26" x2="${x(0)}" y2="84" stroke="#cbd5e1" stroke-width="1.5"/>
+    <line x1="${x(base)}" y1="26" x2="${x(base)}" y2="84" stroke="#60a5fa" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <circle cx="${x(pt)}" cy="54" r="7" fill="${col}"/>
+    <text x="${Math.max(pad + 14, x(lo))}" y="20" text-anchor="middle">${fmtS(lo, 2)}</text>
+    <text x="${Math.min(W - pad - 14, x(hi))}" y="20" text-anchor="middle">${fmtS(hi, 2)}</text>
+    <text x="${x(pt)}" y="102" text-anchor="middle" class="t-strong">${fmtS(pt, 2)}R</text>
+    <text x="${x(0)}" y="120" text-anchor="middle" class="t-strong">0</text>
+    <text x="${x(base)}" y="120" text-anchor="middle" style="fill:#60a5fa">مرجع ${fmtS(base, 2)}</text>
+  </svg>
+  <div class="vnote">${esc(rep.verdict_vs_zero || '')}. ${reliable ? '' : 'با نمونه‌ی کم این بازه بسیار پهن است و نباید به آن تکیه کرد.'}</div>`;
+}
+
+function meter(label, n, target) {
+  const pct = Math.max(0, Math.min(100, target ? n / target * 100 : 0));
+  return `<div class="meter"><div class="meter-top"><span>${label}</span><span class="num">${n} / ${target}</span></div>
+    <div class="meter-bar"><i class="${n >= target ? 'done' : ''}" style="width:${pct}%"></i></div></div>`;
+}
+
+function equityChart(rep) {
+  const eq = rep.equity || [];
+  if (eq.length < 2) {
+    return `<h3>منحنی سرمایه (R تجمعی)</h3><div class="sub">پس از چند معامله‌ی بسته نمایش داده می‌شود.</div>${emptyCard('هنوز منحنی‌ای نیست')}`;
+  }
+  const pts = [0, ...eq.map(e => e.cum)];
+  const peaks = []; let pk = 0; pts.forEach(v => { pk = Math.max(pk, v); peaks.push(pk); });
+  const W = 600, H = 240, px = 42, py = 22;
+  const min = Math.min(...pts, 0), max = Math.max(...pts, 0.5), span = (max - min) || 1;
+  const X = i => px + i / (pts.length - 1) * (W - px * 2);
+  const Y = v => H - py - (v - min) / span * (H - py * 2);
+  const line = pts.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(' ');
+  const area = `${line} L${X(pts.length - 1).toFixed(1)},${Y(Math.max(min, 0)).toFixed(1)} L${X(0).toFixed(1)},${Y(Math.max(min, 0)).toFixed(1)} Z`;
+  const ddPoly = pts.map((v, i) => `${X(i).toFixed(1)},${Y(peaks[i]).toFixed(1)}`).join(' ') + ' ' +
+    pts.map((v, i) => `${X(pts.length - 1 - i).toFixed(1)},${Y(pts[pts.length - 1 - i]).toFixed(1)}`).join(' ');
+  const last = pts[pts.length - 1], up = last >= 0, col = up ? '#22c55e' : '#ef4444';
+  const dots = eq.map((e, i) => `<circle cx="${X(i + 1).toFixed(1)}" cy="${Y(e.cum).toFixed(1)}" r="2.6" fill="${e.r >= 0 ? '#22c55e' : '#ef4444'}"><title>${esc(symName(e.symbol))} · ${fmtS(e.r, 2)}R</title></circle>`).join('');
+  return `<h3>منحنی سرمایه (R تجمعی)</h3>
+  <div class="sub">ناحیه‌ی قرمز = افت از اوج · هر نقطه یک معامله (سبز سود، قرمز ضرر)</div>
+  <svg class="vsvg" viewBox="0 0 ${W} ${H}" role="img" aria-label="منحنی سرمایه">
+    <line x1="${px}" y1="${Y(0)}" x2="${W - px}" y2="${Y(0)}" stroke="#2b3544" stroke-dasharray="4 4"/>
+    <polygon points="${ddPoly}" fill="#ef4444" opacity=".16"/>
+    <path d="${area}" fill="${col}" opacity=".07"/>
+    <path d="${line}" fill="none" stroke="${col}" stroke-width="2.2" stroke-linejoin="round"/>
+    ${dots}
+    <text x="${px - 4}" y="${Y(0) + 3}" text-anchor="end">0</text>
+    <text x="${px - 4}" y="${Y(max) + 3}" text-anchor="end">${fmtS(max, 1)}</text>
+    <text x="${px - 4}" y="${Y(min) + 3}" text-anchor="end">${fmtS(min, 1)}</text>
+    <text x="${W - px}" y="${Y(last) - 8}" text-anchor="end" class="t-strong">${fmtS(last, 2)}R</text>
+  </svg>`;
+}
+
+function mcBox(rep) {
+  const mc = rep.monte_carlo;
+  if (!mc) {
+    return `<h3>سناریوی افت (مونت‌کارلو)</h3><div class="sub">بازنمونه‌گیری از معاملات واقعی خودت</div>${emptyCard('نمونه کافی نیست', `از ${rep.min_trades_reliable} معامله‌ی بسته فعال می‌شود.`)}`;
+  }
+  return `<h3>سناریوی افت (مونت‌کارلو)</h3>
+  <div class="sub">${mc.n_sims} بازنمونه‌ی ${mc.horizon} معامله‌ای از نتایج واقعی</div>
+  <div class="mc-grid">
+    <div class="mc-cell"><span>افت میانه</span><strong>${mc.p50_dd_r.toFixed(2)}R</strong></div>
+    <div class="mc-cell"><span>افت بد (P95)</span><strong class="negative">${mc.p95_dd_r.toFixed(2)}R</strong></div>
+    <div class="mc-cell"><span>با ریسک ۱٪ ≈</span><strong>${mc.p95_dd_r.toFixed(1)}٪</strong></div>
+  </div>
+  <div class="vnote">یعنی با شرایطی مثل گذشته، در ۹۵٪ سناریوها افت از اوج از این مقدار کمتر می‌ماند؛ آینده تضمین نیست.</div>`;
+}
+
+function symbolsTable(rep) {
+  const rows = rep.by_symbol || [];
+  if (!rows.length) return `<h3>به تفکیک نماد</h3><div class="sub">نتیجه‌ی هر نماد جدا</div>${emptyCard('هنوز داده‌ای نیست')}`;
+  return `<h3>به تفکیک نماد</h3><div class="sub">برچسب «نمونه کم» یعنی هنوز قابل‌اعتماد نیست</div>
+  <div class="vtable-wrap"><table class="vtable"><thead><tr><th>نماد</th><th>تعداد</th><th>E[R]</th><th>Win</th><th>PF</th><th></th></tr></thead><tbody>
+  ${rows.map(r => `<tr>
+    <td>${flag(r.symbol)} ${esc(symName(r.symbol))}</td>
+    <td class="num">${r.n}</td>
+    <td class="num ${r.expectancy_r >= 0 ? 'positive' : 'negative'}">${fmtS(r.expectancy_r, 2)}</td>
+    <td class="num">${Math.round((r.win_rate || 0) * 100)}%</td>
+    <td class="num">${Number.isFinite(Number(r.profit_factor)) ? Number(r.profit_factor).toFixed(2) : '—'}</td>
+    <td><span class="vtag ${r.reliable ? 'ok' : 'low'}">${r.reliable ? 'قابل‌اعتماد' : 'نمونه کم'}</span></td>
+  </tr>`).join('')}</tbody></table></div>`;
+}
+
+function renderValidate(rep) {
+  const st = (rep.comparison && rep.comparison.status) || 'insufficient_data';
+  const key = st === 'insufficient_data' ? 'insufficient' : st;
+  const [ico, title] = VB[key] || VB.insufficient;
+  const days = rep.days_running;
+  $('v-banner').innerHTML = `<div class="vbanner ${key}">
+    <div class="vb-ico">${ico}</div>
+    <div><strong>${title}</strong>
+      <p>${esc((rep.comparison && rep.comparison.text) || '')}</p>
+      <small>مرجع بک‌تست: ${fmtS(rep.baseline_e_r, 2)}R — ${esc(rep.baseline_note || '')}${days !== null && days !== undefined ? ` · دمو: ${days} از ${rep.test_duration_days} روز` : ''}</small>
+    </div></div>`;
+  $('v-ci').innerHTML = ciGauge(rep);
+  $('v-progress').innerHTML = `<h3>پیشرفت جمع‌آوری داده</h3>
+    <div class="sub">دمو ۲۰ روزه تست عملیاتی است؛ اثبات آماری به نمونه‌ی بزرگ‌تر نیاز دارد</div>
+    ${meter('حداقل برای هر قضاوت', rep.n || 0, rep.min_trades_reliable)}
+    ${meter('برای بازه‌ی اطمینان قابل‌اتکا', rep.n || 0, rep.required_trades_for_ci || 100)}
+    ${days !== null && days !== undefined ? meter('روزهای دمو', Math.min(Math.round(days), rep.test_duration_days), rep.test_duration_days) : ''}
+    ${rep.skipped_rows ? `<div class="vnote">${rep.skipped_rows} ردیف ناقص نادیده گرفته شد.</div>` : ''}`;
+  $('v-equity').innerHTML = equityChart(rep);
+  $('v-mc').innerHTML = mcBox(rep);
+  $('v-symbols').innerHTML = symbolsTable(rep);
+}
+
+async function loadValidate(force = false) {
+  const b = $('v-banner'); if (!b) return;
+  if (!paperCache.d) b.innerHTML = loadingCard('در حال دریافت گزارش دمو...');
+  try {
+    const rep = await loadPaper(force);
+    renderValidate(rep);
+    renderStatsMC(rep);
+    setConnection(true, 'متصل');
+  } catch (e) {
+    console.error('Validate error:', e);
+    b.innerHTML = errorCard(e.message, 'loadValidate(true)');
+  }
 }
 
 document.addEventListener('DOMContentLoaded', init);

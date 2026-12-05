@@ -1,12 +1,12 @@
 // ============================================================
-//  Service Worker v6 - App Shell Precache (cache-first) + Pass-Through
+//  Service Worker v7 - App Shell Precache (cache-first) + Pass-Through
 //  - شِل اپ ('./', './index.html', './manifest.json') در install کش می‌شود
 //    و cache-first با fallback شبکه سرو می‌شود.
 //  - همه‌ی درخواست‌های دیگر (از جمله /api/) بدون respondWith مستقیم به شبکه
 //    می‌روند.
 // ============================================================
 
-const CACHE = 'sinaquant-shell-v6';
+const CACHE = 'sinaquant-shell-v7';
 const SHELL = ['./', './index.html', './manifest.json'];
 
 self.addEventListener('install', (event) => {
