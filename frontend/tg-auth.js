@@ -14,8 +14,18 @@
   var LEGACY_KEY = 'sq_admin_key';      // کلید قدیمی (sessionStorage قدیمی + localStorage ژورنال)
   var TG_UA = /Telegram/i.test(navigator.userAgent || '');
 
+  // نکته: telegram-web-app.js در هر مرورگری شیء window.Telegram.WebApp را می‌سازد
+  // (با platform='unknown' و initData خالی). پس وجود آن نشانه‌ی «داخل تلگرام بودن»
+  // نیست؛ وگرنه در مرورگر/PWA هرگز کلید ادمین استفاده نمی‌شد و خطای initData می‌آمد.
   function inTelegram() {
-    try { if (window.Telegram && window.Telegram.WebApp) return true; } catch (e) {}
+    try {
+      var w = window.Telegram && window.Telegram.WebApp;
+      if (w && (w.initData || (w.platform && w.platform !== 'unknown'))) return true;
+    } catch (e) {}
+    try {
+      if (/tgWebApp(Data|Platform|Version)/.test(location.hash)) return true;
+      if (sessionStorage.getItem('sq_tg_init')) return true;
+    } catch (e) {}
     return TG_UA;
   }
 
@@ -121,8 +131,12 @@
               data = await waitForInitData(3000);
               if (data) {
                 headers.set('Authorization', 'tma ' + data);
+              } else if (readKey()) {
+                // مثلاً لینک داخل مرورگر درون‌برنامه‌ی تلگرام (نه مینی‌اپ): با کلید ذخیره‌شده ادامه بده
+                headers.set('X-Admin-Key', readKey());
+                usedKey = true;
               } else {
-                showTgError('اتصال به تلگرام برقرار نشد (initData در دسترس نیست). لطفاً مینی‌اپ را ببند و دوباره باز کن.');
+                showTgError('اتصال به تلگرام برقرار نشد (initData در دسترس نیست). اپ را از دکمه‌ی «Sina Quant» داخل چت ربات باز کن، یا در مرورگر عادی باز کن و کلید ادمین را وارد کن.');
               }
             } else {
               // مرورگر عادی: کلید ذخیره‌شده یا یک‌بار prompt
