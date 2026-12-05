@@ -16,6 +16,7 @@ import os
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
+import numpy as np
 import pandas as pd
 
 from engine.backtest.runner import summarize
@@ -28,6 +29,9 @@ CLOSED_STATUSES = ("WIN", "LOSS", "EXPIRED")
 # مرجع: E[R] بک‌تست ۴ ساله‌ی EURUSD با پیکربندی 0.72/0.24 (روی همان داده تنظیم‌شده؛
 # خوش‌بینانه است). با PAPER_BASELINE_E_R در Render قابل تغییر است.
 DEFAULT_BASELINE_E_R = 0.25
+EQUITY_MAX_POINTS = 300
+MC_SIMS = 500
+MC_SEED = 42
 
 
 def _baseline_from_env() -> float:
@@ -92,6 +96,32 @@ def _json_safe_summary(s: dict) -> dict:
         if key in out:
             out[key] = _finite_pair(out[key])
     return out
+
+
+def equity_curve(trades: list, max_points: int = EQUITY_MAX_POINTS) -> list:
+    """منحنی سرمایه به R (تجمعی) به ترتیب زمان بسته‌شدن."""
+    ordered = sorted(trades, key=lambda t: t["close_time"])
+    cum, out = 0.0, []
+    for t in ordered:
+        cum += t["r"]
+        out.append({"t": t["close_time"].isoformat(), "r": round(t["r"], 3),
+                    "cum": round(cum, 3), "symbol": t["symbol"], "status": t["status"]})
+    return out[-max_points:] if len(out) > max_points else out
+
+
+def monte_carlo_drawdown(rs: list, sims: int = MC_SIMS, seed: int = MC_SEED) -> Optional[dict]:
+    """بوت‌استرپ: بدترین افت (R) در بازنمونه‌گیری معاملات واقعی؛ فقط با نمونه‌ی کافی."""
+    if len(rs) < MIN_TRADES_RELIABLE:
+        return None
+    arr = np.asarray(rs, dtype=float)
+    rng = np.random.default_rng(seed)
+    draws = rng.choice(arr, size=(sims, len(arr)), replace=True)
+    cum = np.cumsum(draws, axis=1)
+    peak = np.maximum.accumulate(np.concatenate([np.zeros((sims, 1)), cum], axis=1), axis=1)[:, 1:]
+    dd = (peak - cum).max(axis=1)
+    return {"n_sims": sims, "horizon": int(len(arr)),
+            "p50_dd_r": round(float(np.percentile(dd, 50)), 2),
+            "p95_dd_r": round(float(np.percentile(dd, 95)), 2)}
 
 
 def required_trades(sd_r: float, half_width: float = TARGET_CI_HALF_WIDTH_R) -> int:
@@ -159,6 +189,7 @@ def build_report(rows: Iterable[dict], pip_sizes: dict,
             "comparison": compare_to_baseline({"n": 0}, baseline),
             "verdict_vs_zero": _verdict_vs_zero({"n": 0}),
             "by_symbol": [],
+            "equity": [], "monte_carlo": None,
             "required_trades_for_ci": required_trades(FALLBACK_SD_R),
         })
         return report
@@ -172,6 +203,8 @@ def build_report(rows: Iterable[dict], pip_sizes: dict,
         "comparison": compare_to_baseline(s, baseline),
         "verdict_vs_zero": _verdict_vs_zero(s),
         "required_trades_for_ci": required_trades(sd if len(rs) >= 10 else FALLBACK_SD_R),
+        "equity": equity_curve(trades),
+        "monte_carlo": monte_carlo_drawdown(rs),
     })
 
     per = []
