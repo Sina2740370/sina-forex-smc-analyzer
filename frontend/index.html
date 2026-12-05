@@ -913,6 +913,19 @@ async function loadLive() {
   clearTimeout(waitTimer);
   try {
     const d = await apiFetch('/api/scan');
+    if (d.status === 'market_closed') {
+      let when = '';
+      try {
+        when = new Date(d.reopens_at).toLocaleString('fa-IR', {weekday: 'long', hour: '2-digit', minute: '2-digit'});
+      } catch (e) {}
+      box.innerHTML = `<div class="empty-card"><div class="empty-icon">🛑</div><h3>بازار فارکس تعطیل است</h3>
+        <p>آخر هفته سیگنال‌دهی متوقف است تا روی قیمت مرده سیگنال صادر نشود.${when ? `<br>بازگشایی تقریبی: <b>${esc(when)}</b> (به وقت گوشی)` : ''}</p></div>`;
+      const info = $('scan-time');
+      if (info) info.textContent = 'بازار بسته است';
+      if (currentTab === 'live') waitTimer = setTimeout(loadLive, 300000);
+      setConnection(true, 'متصل');
+      return;
+    }
     if (d.status === 'waiting' || !Array.isArray(d.data)) {
       box.innerHTML = loadingCard('اولین اسکن در حال اجراست...');
       const info = $('scan-time');
